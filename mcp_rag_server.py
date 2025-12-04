@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 import asyncio
 import os
+import ssl
 import psycopg2
 from sentence_transformers import SentenceTransformer
 from mcp.server import Server
 from mcp.types import Tool, TextContent
 import mcp.server.stdio
 import configparser
+
+ssl._create_default_https_context = ssl._create_unverified_context
 
 config = configparser.ConfigParser()
 config.read(os.path.join(os.path.dirname(__file__), 'config.ini'))

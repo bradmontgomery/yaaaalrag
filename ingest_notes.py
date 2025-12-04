@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 import os
+import ssl
 import psycopg2
 from pathlib import Path
 from sentence_transformers import SentenceTransformer
 import json
 import configparser
 from rich import print
+
+ssl._create_default_https_context = ssl._create_unverified_context
 
 config = configparser.ConfigParser()
 config.read(os.path.join(os.path.dirname(__file__), 'config.ini'))
