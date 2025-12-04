@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+import asyncio
+import psycopg2
+from sentence_transformers import SentenceTransformer
+from mcp.server import Server
+from mcp.types import Tool, TextContent
+import mcp.server.stdio
+
+DB_CONN = "dbname=notes_rag user=postgres"
+
+app = Server("notes-rag")
+model = SentenceTransformer('all-MiniLM-L6-v2')
+
+def get_embedding(text):
+    return model.encode(text).tolist()
+
+@app.list_tools()
+async def list_tools():
+    return [
+        Tool(
+            name="search_notes",
+            description="Semantic search across markdown notes using RAG",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query"},
+                    "limit": {"type": "integer", "description": "Number of results", "default": 5}
+                },
+                "required": ["query"]
+            }
+        )
+    ]
+
+@app.call_tool()
+async def call_tool(name: str, arguments: dict):
+    if name == "search_notes":
+        query = arguments["query"]
+        limit = arguments.get("limit", 5)
+        
+        embedding = get_embedding(query)
+        
+        conn = psycopg2.connect(DB_CONN)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT file_path, content, 1 - (embedding <=> %s::vector) as similarity
+                FROM documents
+                ORDER BY embedding <=> %s::vector
+                LIMIT %s
+                """,
+                (embedding, embedding, limit)
+            )
+            results = cur.fetchall()
+        conn.close()
+        
+        output = "\n\n".join([f"File: {r[0]}\nSimilarity: {r[2]:.3f}\n{r[1][:500]}..." for r in results])
+        return [TextContent(type="text", text=output)]
+
+async def main():
+    async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
+        await app.run(read_stream, write_stream, app.create_initialization_options())
+
+if __name__ == "__main__":
+    asyncio.run(main())
