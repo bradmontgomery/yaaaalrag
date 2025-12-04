@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
 import asyncio
 import os
-import ssl
 import psycopg2
-from sentence_transformers import SentenceTransformer
+import pickle
 from mcp.server import Server
 from mcp.types import Tool, TextContent
 import mcp.server.stdio
 import configparser
 
-ssl._create_default_https_context = ssl._create_unverified_context
-
 config = configparser.ConfigParser()
 config.read(os.path.join(os.path.dirname(__file__), 'config.ini'))
 
 DB_CONN = config.get('database', 'connection')
-MODEL_NAME = config.get('embedding', 'model')
 SERVER_NAME = config.get('mcp', 'server_name')
+VECTORIZER_PATH = os.path.join(os.path.dirname(__file__), config.get('embedding', 'vectorizer_path'))
 
 app = Server(SERVER_NAME)
-model = SentenceTransformer(MODEL_NAME)
+
+# Load vectorizer
+with open(VECTORIZER_PATH, 'rb') as f:
+    vectorizer = pickle.load(f)
 
 def get_embedding(text):
-    return model.encode(text).tolist()
+    return vectorizer.transform([text]).toarray()[0].tolist()
 
 @app.list_tools()
 async def list_tools():
