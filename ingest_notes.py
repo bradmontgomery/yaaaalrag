@@ -4,17 +4,17 @@ import psycopg2
 from pathlib import Path
 from sentence_transformers import SentenceTransformer
 import json
-
+import configparser
 from rich import print
 
-# Configuration
-DIRS = [
-    "/path/to/notes",
-    "/code/wiki"
-]
-DB_CONN = "dbname=notes_rag user=postgres"
+config = configparser.ConfigParser()
+config.read(os.path.join(os.path.dirname(__file__), 'config.ini'))
 
-model = SentenceTransformer('all-MiniLM-L6-v2')
+DIRS = [d.strip() for d in config.get('ingestion', 'directories').strip().split('\n') if d.strip()]
+DB_CONN = config.get('database', 'connection')
+MODEL_NAME = config.get('embedding', 'model')
+
+model = SentenceTransformer(MODEL_NAME)
 
 def get_embedding(text):
     return model.encode(text).tolist()

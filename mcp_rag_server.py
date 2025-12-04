@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 import asyncio
+import os
 import psycopg2
 from sentence_transformers import SentenceTransformer
 from mcp.server import Server
 from mcp.types import Tool, TextContent
 import mcp.server.stdio
+import configparser
 
-DB_CONN = "dbname=notes_rag user=postgres"
+config = configparser.ConfigParser()
+config.read(os.path.join(os.path.dirname(__file__), 'config.ini'))
 
-app = Server("notes-rag")
-model = SentenceTransformer('all-MiniLM-L6-v2')
+DB_CONN = config.get('database', 'connection')
+MODEL_NAME = config.get('embedding', 'model')
+SERVER_NAME = config.get('mcp', 'server_name')
+
+app = Server(SERVER_NAME)
+model = SentenceTransformer(MODEL_NAME)
 
 def get_embedding(text):
     return model.encode(text).tolist()
