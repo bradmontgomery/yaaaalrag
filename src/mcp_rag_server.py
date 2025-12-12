@@ -34,8 +34,8 @@ logger.info(f"Vectorizer path: {VECTORIZER_PATH}")
 app = Server(SERVER_NAME)
 
 
-
 vectorizer = None
+
 
 def get_embedding(text):
     global vectorizer  # NOQA: Yeah, I know & I don't care.
@@ -81,10 +81,10 @@ async def search_notes(name: str, arguments: dict):
         limit = arguments.get("limit", 5)
 
         logger.info(f"Searching for: {query} (limit: {limit})")
-        
+
         try:
             embedding = get_embedding(query)
-            
+
             with psycopg2.connect(DB_CONN) as conn:
                 with conn.cursor() as cur:
                     cur.execute(
@@ -99,10 +99,12 @@ async def search_notes(name: str, arguments: dict):
                     results = cur.fetchall()
 
             logger.info(f"Found {len(results)} results")
-            
+
             if not results:
-                return CallToolResult(content=[TextContent(type="text", text="No results found")])
-            
+                return CallToolResult(
+                    content=[TextContent(type="text", text="No results found")]
+                )
+
             output = "\n\n".join(
                 [
                     f"File: {r[0]}\nSimilarity: {r[2]:.3f}\n{r[1][:500]}{('...' if len(r[1]) > 500 else '')}"
@@ -112,7 +114,9 @@ async def search_notes(name: str, arguments: dict):
             return CallToolResult(content=[TextContent(type="text", text=output)])
         except Exception as e:
             logger.error(f"Error during search: {e}")
-            return CallToolResult(content=[TextContent(type="text", text=f"Error: {str(e)}")])
+            return CallToolResult(
+                content=[TextContent(type="text", text=f"Error: {str(e)}")]
+            )
 
 
 async def main():
@@ -126,6 +130,7 @@ async def main():
     except Exception as e:
         logger.error(f"Server error: {e}")
         raise
+
 
 if __name__ == "__main__":
     logger.info("MCP RAG server starting...")
