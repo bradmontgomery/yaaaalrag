@@ -33,99 +33,100 @@ logger.info(f"Vectorizer path: {VECTORIZER_PATH}")
 
 app = Server(SERVER_NAME)
 
-vectorizer = None
 
-def get_embedding(text):
-    global vectorizer
-    if vectorizer is None:
-        try:
-            with open(VECTORIZER_PATH, "rb") as f:
-                vectorizer = pickle.load(f)
-            logger.info("Vectorizer loaded successfully")
-        except Exception as e:
-            logger.error(f"Failed to load vectorizer: {e}")
-            raise
-    return vectorizer.transform([text]).toarray()[0].tolist()
+class RagServer:
+    vectorizer = None
+
+    def get_embedding(self, text):
+        if self.vectorizer is None:
+            try:
+                with open(VECTORIZER_PATH, "rb") as f:
+                    self.vectorizer = pickle.load(f)
+                logger.info("Vectorizer loaded successfully")
+            except Exception as e:
+                logger.error(f"Failed to load vectorizer: {e}")
+                raise
+        return self.vectorizer.transform([text]).toarray()[0].tolist()
 
 
-@app.list_tools()
-async def list_tools():
-    logger.info("list_tools called")
-    return [
-        Tool(
-            name="search_notes",
-            description="Semantic search across markdown notes using RAG",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string", "description": "Search query"},
-                    "limit": {
-                        "type": "integer",
-                        "description": "Number of results",
-                        "default": 5,
+    @app.list_tools()
+    async def list_tools(self):
+        logger.info("list_tools called")
+        return [
+            Tool(
+                name="search_notes",
+                description="Semantic search across markdown notes using RAG",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Search query"},
+                        "limit": {
+                            "type": "integer",
+                            "description": "Number of results",
+                            "default": 5,
+                        },
                     },
+                    "required": ["query"],
                 },
-                "required": ["query"],
-            },
-        )
-    ]
+            )
+        ]
 
 
-@app.call_tool()
-async def search_notes(name: str, arguments: dict):
-    logger.info(f"call_tool invoked: {name} with args: {arguments}")
-    if name == "search_notes":
-        query = arguments["query"]
-        limit = arguments.get("limit", 5)
+    @app.call_tool()
+    async def search_notes(self, name: str, arguments: dict):
+        logger.info(f"call_tool invoked: {name} with args: {arguments}")
+        if name == "search_notes":
+            query = arguments["query"]
+            limit = arguments.get("limit", 5)
 
-        logger.info(f"Searching for: {query} (limit: {limit})")
-        
+            logger.info(f"Searching for: {query} (limit: {limit})")
+            
+            try:
+                embedding = self.get_embedding(query)
+                
+                with psycopg2.connect(DB_CONN) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            SELECT file_path, content, 1 - (embedding <=> %s::vector) as similarity
+                            FROM documents
+                            ORDER BY embedding <=> %s::vector
+                            LIMIT %s
+                            """,
+                            (embedding, embedding, limit),
+                        )
+                        results = cur.fetchall()
+
+                logger.info(f"Found {len(results)} results")
+                
+                if not results:
+                    return [TextContent(type="text", text="No results found")]
+                
+                output = "\n\n".join(
+                    [
+                        f"File: {r[0]}\nSimilarity: {r[2]:.3f}\n{r[1][:500]}{('...' if len(r[1]) > 500 else '')}"
+                        for r in results
+                    ]
+                )
+                return [TextContent(type="text", text=output)]
+            except Exception as e:
+                logger.error(f"Error during search: {e}")
+                return [TextContent(type="text", text=f"Error: {str(e)}")]
+
+
+    async def main(self):
+        logger.info("Starting stdio server")
         try:
-            embedding = get_embedding(query)
-            
-            with psycopg2.connect(DB_CONN) as conn:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        """
-                        SELECT file_path, content, 1 - (embedding <=> %s::vector) as similarity
-                        FROM documents
-                        ORDER BY embedding <=> %s::vector
-                        LIMIT %s
-                        """,
-                        (embedding, embedding, limit),
-                    )
-                    results = cur.fetchall()
-
-            logger.info(f"Found {len(results)} results")
-            
-            if not results:
-                return [TextContent(type="text", text="No results found")]
-            
-            output = "\n\n".join(
-                [
-                    f"File: {r[0]}\nSimilarity: {r[2]:.3f}\n{r[1][:500]}{('...' if len(r[1]) > 500 else '')}"
-                    for r in results
-                ]
-            )
-            return [TextContent(type="text", text=output)]
+            async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
+                logger.info("Server initialized, running...")
+                await app.run(
+                    read_stream, write_stream, app.create_initialization_options()
+                )
         except Exception as e:
-            logger.error(f"Error during search: {e}")
-            return [TextContent(type="text", text=f"Error: {str(e)}")]
-
-
-async def main():
-    logger.info("Starting stdio server")
-    try:
-        async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
-            logger.info("Server initialized, running...")
-            await app.run(
-                read_stream, write_stream, app.create_initialization_options()
-            )
-    except Exception as e:
-        logger.error(f"Server error: {e}")
-        raise
-
+            logger.error(f"Server error: {e}")
+            raise
 
 if __name__ == "__main__":
     logger.info("MCP RAG server starting...")
-    asyncio.run(main())
+    server = RagServer()
+    asyncio.run(server.main())
