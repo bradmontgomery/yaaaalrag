@@ -5,7 +5,7 @@ import psycopg2
 import pickle
 import logging
 from mcp.server import Server
-from mcp.types import Tool, TextContent
+from mcp.types import Tool, TextContent, CallToolResult
 import mcp.server.stdio
 import configparser
 
@@ -38,7 +38,7 @@ app = Server(SERVER_NAME)
 vectorizer = None
 
 def get_embedding(text):
-    global vectorizer
+    global vectorizer  # NOQA: Yeah, I know & I don't care.
     if vectorizer is None:
         try:
             with open(VECTORIZER_PATH, "rb") as f:
@@ -77,7 +77,7 @@ async def list_tools():
 async def search_notes(name: str, arguments: dict):
     logger.info(f"call_tool invoked: {name} with args: {arguments}")
     if name == "search_notes":
-        query = arguments["query"]
+        query = arguments["query"]  # NOQA: It's fine.
         limit = arguments.get("limit", 5)
 
         logger.info(f"Searching for: {query} (limit: {limit})")
@@ -101,7 +101,7 @@ async def search_notes(name: str, arguments: dict):
             logger.info(f"Found {len(results)} results")
             
             if not results:
-                return [TextContent(type="text", text="No results found")]
+                return CallToolResult(content=[TextContent(type="text", text="No results found")])
             
             output = "\n\n".join(
                 [
@@ -109,10 +109,10 @@ async def search_notes(name: str, arguments: dict):
                     for r in results
                 ]
             )
-            return [TextContent(type="text", text=output)]
+            return CallToolResult(content=[TextContent(type="text", text=output)])
         except Exception as e:
             logger.error(f"Error during search: {e}")
-            return [TextContent(type="text", text=f"Error: {str(e)}")]
+            return CallToolResult(content=[TextContent(type="text", text=f"Error: {str(e)}")])
 
 
 async def main():
