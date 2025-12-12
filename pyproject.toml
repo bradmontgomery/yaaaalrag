@@ -13,4 +13,5 @@ dependencies = [
     "ruff",
     "fastmcp",
     "pytest",
+    "pytest-asyncio",
 ]

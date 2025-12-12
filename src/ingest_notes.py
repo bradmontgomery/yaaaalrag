@@ -9,11 +9,11 @@ import pickle
 from rich import print
 
 config = configparser.ConfigParser()
-config.read(os.path.join(os.path.dirname(__file__), 'config.ini'))
+config.read(os.path.join(os.path.dirname(__file__), '..', 'config.ini'))
 
 DIRS = [d.strip() for d in config.get('ingestion', 'directories').strip().split('\n') if d.strip()]
 DB_CONN = config.get('database', 'connection')
-VECTORIZER_PATH = os.path.join(os.path.dirname(__file__), config.get('embedding', 'vectorizer_path'))
+VECTORIZER_PATH = os.path.join(os.path.dirname(__file__), '..', config.get('embedding', 'vectorizer_path'))
 
 def main():
     print(f"Connecting to {DB_CONN}")
