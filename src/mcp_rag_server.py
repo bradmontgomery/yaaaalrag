@@ -74,7 +74,7 @@ async def list_tools():
 
 
 @app.call_tool()
-async def search_notes(name: str, arguments: dict):
+async def search_notes(name: str, arguments: dict) -> CallToolResult | None:
     logger.info(f"call_tool invoked: {name} with args: {arguments}")
     if name == "search_notes":
         query = arguments["query"]  # NOQA: It's fine.
