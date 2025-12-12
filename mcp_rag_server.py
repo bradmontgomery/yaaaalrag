@@ -33,17 +33,18 @@ logger.info(f"Vectorizer path: {VECTORIZER_PATH}")
 
 app = Server(SERVER_NAME)
 
-# Load vectorizer
-try:
-    with open(VECTORIZER_PATH, "rb") as f:
-        vectorizer = pickle.load(f)
-    logger.info("Vectorizer loaded successfully")
-except Exception as e:
-    logger.error(f"Failed to load vectorizer: {e}")
-    raise
-
+vectorizer = None
 
 def get_embedding(text):
+    global vectorizer
+    if vectorizer is None:
+        try:
+            with open(VECTORIZER_PATH, "rb") as f:
+                vectorizer = pickle.load(f)
+            logger.info("Vectorizer loaded successfully")
+        except Exception as e:
+            logger.error(f"Failed to load vectorizer: {e}")
+            raise
     return vectorizer.transform([text]).toarray()[0].tolist()
 
 
@@ -71,41 +72,45 @@ async def list_tools():
 
 
 @app.call_tool()
-async def call_tool(name: str, arguments: dict):
+async def search_notes(name: str, arguments: dict):
     logger.info(f"call_tool invoked: {name} with args: {arguments}")
     if name == "search_notes":
         query = arguments["query"]
         limit = arguments.get("limit", 5)
 
         logger.info(f"Searching for: {query} (limit: {limit})")
-        embedding = get_embedding(query)
-
+        
         try:
-            conn = psycopg2.connect(DB_CONN)
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT file_path, content, 1 - (embedding <=> %s::vector) as similarity
-                    FROM documents
-                    ORDER BY embedding <=> %s::vector
-                    LIMIT %s
-                    """,
-                    (embedding, embedding, limit),
-                )
-                results = cur.fetchall()
-            conn.close()
+            embedding = get_embedding(query)
+            
+            with psycopg2.connect(DB_CONN) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT file_path, content, 1 - (embedding <=> %s::vector) as similarity
+                        FROM documents
+                        ORDER BY embedding <=> %s::vector
+                        LIMIT %s
+                        """,
+                        (embedding, embedding, limit),
+                    )
+                    results = cur.fetchall()
 
             logger.info(f"Found {len(results)} results")
+            
+            if not results:
+                return [TextContent(type="text", text="No results found")]
+            
             output = "\n\n".join(
                 [
-                    f"File: {r[0]}\nSimilarity: {r[2]:.3f}\n{r[1][:500]}..."
+                    f"File: {r[0]}\nSimilarity: {r[2]:.3f}\n{r[1][:500]}{('...' if len(r[1]) > 500 else '')}"
                     for r in results
                 ]
             )
             return [TextContent(type="text", text=output)]
         except Exception as e:
             logger.error(f"Error during search: {e}")
-            raise
+            return [TextContent(type="text", text=f"Error: {str(e)}")]
 
 
 async def main():

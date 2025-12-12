@@ -43,6 +43,11 @@ def main():
     with open(VECTORIZER_PATH, 'wb') as f:
         pickle.dump(vectorizer, f)
     
+    # Clear existing documents to prevent duplicates
+    with conn.cursor() as cur:
+        cur.execute("TRUNCATE documents")
+    conn.commit()
+    
     # Insert documents with embeddings
     print("Ingesting documents...")
     for file_path, content in file_paths:
