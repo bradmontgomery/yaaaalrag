@@ -1,8 +1,0 @@
-psycopg2-binary
-scikit-learn
-mcp
-rich
-pip-tools
-ruff
-fastmcp
-pytest

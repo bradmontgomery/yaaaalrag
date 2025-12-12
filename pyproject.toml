@@ -1,0 +1,16 @@
+[project]
+name = "mcp-rag-server"
+version = "0.1.0"
+description = "A locally running MCP for RAG-like information retreival."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "psycopg2-binary",
+    "scikit-learn",
+    "mcp",
+    "rich",
+    "pip-tools",
+    "ruff",
+    "fastmcp",
+    "pytest",
+]
