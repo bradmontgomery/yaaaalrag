@@ -138,17 +138,5 @@ def main():
     asyncio.run(async_main())
 
 
-async def async_main():
-    logger.info("Starting stdio server")
-    try:
-        async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
-            await app.run(
-                read_stream, write_stream, app.create_initialization_options()
-            )
-    except Exception as e:
-        logger.error(f"Server error: {e}")
-        raise
-
-
 if __name__ == "__main__":
     main()
