@@ -17,5 +17,5 @@ dependencies = [
 ]
 
 [project.scripts]
-ingest-notes = "src.ingest_notes:main"
-mcp-server = "src.mcp_rag_server:main"
+ingest-notes = "mcp_rag_server.ingest_notes:main"
+mcp-server = "mcp_rag_server.mcp_rag_server:main"
