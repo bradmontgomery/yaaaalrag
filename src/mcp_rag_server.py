@@ -119,7 +119,7 @@ async def search_notes(name: str, arguments: dict) -> CallToolResult | None:
             )
 
 
-async def main():
+async def async_main():
     logger.info("Starting stdio server")
     try:
         async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
@@ -132,6 +132,23 @@ async def main():
         raise
 
 
-if __name__ == "__main__":
+def main():
+    """Sync wrapper for script entry point"""
     logger.info("MCP RAG server starting...")
-    asyncio.run(main())
+    asyncio.run(async_main())
+
+
+async def async_main():
+    logger.info("Starting stdio server")
+    try:
+        async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
+            await app.run(
+                read_stream, write_stream, app.create_initialization_options()
+            )
+    except Exception as e:
+        logger.error(f"Server error: {e}")
+        raise
+
+
+if __name__ == "__main__":
+    main()

@@ -15,3 +15,7 @@ dependencies = [
     "pytest",
     "pytest-asyncio",
 ]
+
+[project.scripts]
+ingest-notes = "src.ingest_notes:main"
+mcp-server = "src.mcp_rag_server:main"

@@ -3,10 +3,10 @@
 ## Setup
 
 1. Install pgvector: `sudo apt-get install postgresql-16-pgvector`
-2. Setup database: `psql -f ~/setup_rag.sql`
-3. Install Python deps: `pip install -r ~/requirements.txt`
-5. Ingest notes: `python3 ~/ingest_notes.py` (one-time or periodic)
-6. Restart Kiro CLI - the MCP server will auto-start
+2. Setup database: `psql -f setup_rag.sql`
+3. Install dependencies: `uv sync`
+4. Ingest notes: `uv run ingest-notes` (one-time or periodic)
+5. Run MCP server: `uv run mcp-server`
 
 ## How it works
 
