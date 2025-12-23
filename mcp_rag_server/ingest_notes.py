@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import subprocess
 import psycopg2
 from pathlib import Path
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -22,7 +23,31 @@ VECTORIZER_PATH = os.path.join(
 )
 
 
+def update_repos():
+    """Pull latest changes for directories that are git repos."""
+    print("[bold]Updating git repositories...[/bold]")
+    for directory in DIRS:
+        path = Path(directory)
+        if not path.exists():
+            print(f"[red]Directory not found: {directory}[/red]")
+            continue
+        if not (path / ".git").exists():
+            print(f"[dim]Skipping non-git directory: {directory}[/dim]")
+            continue
+        try:
+            result = subprocess.run(
+                ["git", "pull"], cwd=path, capture_output=True, text=True
+            )
+            if result.returncode == 0:
+                print(f"[green]Updated: {directory}[/green]\n  {result.stdout.strip()}")
+            else:
+                print(f"[yellow]Git pull failed: {directory}[/yellow]\n  {result.stderr.strip()}")
+        except Exception as e:
+            print(f"[yellow]Error updating {directory}: {e}[/yellow]")
+
+
 def main():
+    update_repos()
     print(f"Connecting to {DB_CONN}")
     conn = psycopg2.connect(DB_CONN)
 
