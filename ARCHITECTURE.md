@@ -33,7 +33,7 @@ Local RAG server implementing the Model Context Protocol (MCP) for semantic sear
 - Fits TF-IDF vectorizer on corpus, saves to `vectorizer.pkl`
 - Truncates and re-inserts all documents (full refresh)
 
-### MCP Server (`mcp_rag_server.py`)
+### MCP Server (`server.py`)
 - Exposes `search_notes` tool via MCP protocol
 - Loads shared TF-IDF vectorizer for query embedding
 - Returns top-k results by cosine similarity

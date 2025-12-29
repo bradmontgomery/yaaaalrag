@@ -1,21 +1,29 @@
 [project]
-name = "mcp-rag-server"
-version = "0.1.0"
+name = "yaaaalrag"
+version = "0.2.0"
 description = "A locally running MCP for RAG-like information retreival."
 readme = "README.md"
 requires-python = ">=3.13"
+license = {text = "Apache-2.0"}
 dependencies = [
     "psycopg2-binary",
     "scikit-learn",
     "mcp",
     "rich",
-    "pip-tools",
+]
+
+[project.optional-dependencies]
+dev = [
     "ruff",
-    "fastmcp",
     "pytest",
     "pytest-asyncio",
 ]
 
 [project.scripts]
-ingest-notes = "mcp_rag_server.ingest_notes:main"
-mcp-server = "mcp_rag_server.mcp_rag_server:main"
+setup-db = "yaaaalrag.setup_db:main"
+ingest-notes = "yaaaalrag.ingest_notes:main"
+mcp-server = "yaaaalrag.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

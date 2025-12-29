@@ -1,0 +1,16 @@
+[database]
+connection = dbname=notes_rag user=YOUR_USERNAME
+
+[embedding]
+vectorizer_path = vectorizer.pkl
+
+[ingestion]
+directories =
+    /path/to/your/notes
+    /path/to/your/wiki
+
+[mcp]
+server_name = notes-rag
+
+[logging]
+log_file = /tmp/yaaaalrag.log

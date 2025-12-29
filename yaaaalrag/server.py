@@ -4,19 +4,19 @@ import os
 import psycopg2
 import pickle
 import logging
+from pathlib import Path
 from mcp.server import Server
 from mcp.types import Tool, TextContent, CallToolResult
 import mcp.server.stdio
 import configparser
 
 config = configparser.ConfigParser()
-config.read(os.path.join(os.path.dirname(__file__), "..", "config.ini"))
+config_path = Path.home() / ".yaaaalrag" / "config.ini"
+config.read(config_path)
 
 DB_CONN = config.get("database", "connection")
 SERVER_NAME = config.get("mcp", "server_name")
-VECTORIZER_PATH = os.path.join(
-    os.path.dirname(__file__), "..", config.get("embedding", "vectorizer_path")
-)
+VECTORIZER_PATH = Path.home() / ".yaaaalrag" / config.get("embedding", "vectorizer_path")
 LOG_FILE = config.get("logging", "log_file")
 
 # Configure logging
