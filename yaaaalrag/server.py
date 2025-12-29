@@ -12,12 +12,20 @@ import configparser
 
 config = configparser.ConfigParser()
 config_path = Path.home() / ".yaaaalrag" / "config.ini"
-config.read(config_path)
 
-DB_CONN = config.get("database", "connection")
-SERVER_NAME = config.get("mcp", "server_name")
-VECTORIZER_PATH = Path.home() / ".yaaaalrag" / config.get("embedding", "vectorizer_path")
-LOG_FILE = config.get("logging", "log_file")
+# Only read config if file exists (allows tests to mock before import)
+if config_path.exists():
+    config.read(config_path)
+    DB_CONN = config.get("database", "connection")
+    SERVER_NAME = config.get("mcp", "server_name")
+    VECTORIZER_PATH = Path.home() / ".yaaaalrag" / config.get("embedding", "vectorizer_path")
+    LOG_FILE = config.get("logging", "log_file")
+else:
+    # Default values for testing
+    DB_CONN = "dbname=notes_rag"
+    SERVER_NAME = "notes-rag"
+    VECTORIZER_PATH = Path.home() / ".yaaaalrag" / "vectorizer.pkl"
+    LOG_FILE = "/tmp/yaaaalrag.log"
 
 # Configure logging
 logging.basicConfig(

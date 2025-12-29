@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YAAAALRAG - Yet Another Attempt At A Local RAG</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background: linear-gradient(135deg, #334aa6 0%, #542980 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+
+        header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 60px 40px;
+            text-align: center;
+        }
+
+        .logo {
+            font-size: 80px;
+            margin-bottom: 20px;
+            animation: float 3s ease-in-out infinite;
+        }
+        .logo > img {
+          max-width: 200px;
+          max-height: 200px;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+        }
+
+        h1 {
+            font-size: 3em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .tagline {
+            font-size: 1.2em;
+            opacity: 0.9;
+            font-style: italic;
+            color: white;
+        }
+
+        .content {
+            padding: 40px;
+        }
+
+        h2 {
+            color: #667eea;
+            margin-top: 30px;
+            margin-bottom: 15px;
+            font-size: 1.8em;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 10px;
+        }
+
+        h3 {
+            color: #764ba2;
+            margin-top: 25px;
+            margin-bottom: 10px;
+            font-size: 1.3em;
+        }
+
+        p {
+            margin-bottom: 15px;
+            color: #555;
+        }
+
+        .feature-box {
+            background: #f8f9fa;
+            border-left: 4px solid #667eea;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 4px;
+        }
+
+        .feature-box strong {
+            color: #667eea;
+        }
+
+        code {
+            background: #f4f4f4;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+            color: #e83e8c;
+        }
+
+        pre {
+            background: #2d2d2d;
+            color: #f8f8f2;
+            padding: 20px;
+            border-radius: 6px;
+            overflow-x: auto;
+            margin: 15px 0;
+        }
+
+        pre code {
+            background: none;
+            color: #f8f8f2;
+            padding: 0;
+        }
+
+        .step {
+            background: white;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .step:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+
+        .step-number {
+            display: inline-block;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            width: 35px;
+            height: 35px;
+            border-radius: 50%;
+            text-align: center;
+            line-height: 35px;
+            font-weight: bold;
+            margin-right: 10px;
+        }
+
+        .badges {
+            margin: 20px 0;
+            text-align: center;
+        }
+
+        .badges img {
+            margin: 5px;
+        }
+
+        footer {
+            background: #2d2d2d;
+            color: white;
+            text-align: center;
+            padding: 20px;
+            font-size: 0.9em;
+        }
+
+        footer a {
+            color: #667eea;
+            text-decoration: none;
+        }
+
+        footer a:hover {
+            text-decoration: underline;
+        }
+
+        .warning {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="logo">
+              <!--🗂️🔍-->
+              <img src="yaaaalrag-icon.png" alt="YAAAALRAG - Yet Another Attempt At A Local RAG logo" />
+            </div>
+            <h1>YAAAALRAG</h1>
+            <p class="tagline">Yet Another Attempt At A Local RAG</p>
+            <div class="badges">
+                <img src="https://github.com/bradmontgomery/yaaaalrag/actions/workflows/test.yml/badge.svg" alt="Tests">
+                <img src="https://img.shields.io/badge/python-3.13+-blue.svg" alt="Python 3.13+">
+                <img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License">
+            </div>
+        </header>
+
+        <div class="content" role="main">
+            <h2>What is YAAAALRAG?</h2>
+            <p>
+                YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system that provides
+                semantic search over your markdown notes through the Model Context Protocol (MCP).
+                Perfect for developers who want to keep their notes searchable without sending data to the cloud!
+            </p>
+
+            <div class="feature-box">
+                <strong>🔒 Completely Offline</strong> - No external API calls, everything runs locally<br>
+                <strong>📝 Markdown-Focused</strong> - Designed specifically for markdown note collections<br>
+                <strong>⚡ Fast & Lightweight</strong> - Uses TF-IDF embeddings for quick searches<br>
+                <strong>🔌 MCP Compatible</strong> - Integrates seamlessly with Claude Desktop and other MCP clients
+            </div>
+
+            <h2>Prerequisites</h2>
+            <p>Before you begin, make sure you have the following installed:</p>
+            <ul style="margin-left: 40px; margin-bottom: 20px;">
+                <li>PostgreSQL 16+ with pgvector extension</li>
+                <li>Python 3.13+</li>
+                <li>uv (Python package manager)</li>
+            </ul>
+
+            <div class="warning">
+                <strong>⚠️ Installing pgvector:</strong><br>
+                <code>sudo apt-get install postgresql-16-pgvector</code>
+            </div>
+
+            <h2>Getting Started</h2>
+
+            <div class="step">
+                <h3><span class="step-number">1</span>Clone and Install</h3>
+                <p>Get the code and install dependencies:</p>
+                <pre><code>git clone https://github.com/bradmontgomery/yaaaalrag.git
+cd yaaaalrag
+uv sync</code></pre>
+            </div>
+
+            <div class="step">
+                <h3><span class="step-number">2</span>Setup Database</h3>
+                <p>Initialize the PostgreSQL database and create the configuration directory:</p>
+                <pre><code>uv run setup-db</code></pre>
+                <p>This will create <code>~/.yaaaalrag/</code> directory and copy the config template.</p>
+            </div>
+
+            <div class="step">
+                <h3><span class="step-number">3</span>Configure</h3>
+                <p>Edit your configuration file with your settings:</p>
+                <pre><code>nano ~/.yaaaalrag/config.ini</code></pre>
+                <p>Update these key settings:</p>
+                <ul style="margin-left: 40px; margin-top: 10px;">
+                    <li><code>database.connection</code> - Your PostgreSQL connection string</li>
+                    <li><code>ingestion.directories</code> - Paths to your markdown notes/wikis</li>
+                </ul>
+            </div>
+
+            <div class="step">
+                <h3><span class="step-number">4</span>Ingest Your Notes</h3>
+                <p>Index your markdown files:</p>
+                <pre><code>uv run ingest-notes</code></pre>
+                <p>Run this periodically to update the index with new or changed notes.</p>
+            </div>
+
+            <div class="step">
+                <h3><span class="step-number">5</span>Run the MCP Server</h3>
+                <p>Start the server:</p>
+                <pre><code>uv run mcp-server</code></pre>
+            </div>
+
+            <h2>MCP Client Configuration</h2>
+            <p>To use with Claude Desktop, add this to your MCP configuration:</p>
+            <pre><code>{
+  "mcpServers": {
+    "notes-rag": {
+      "command": "uv",
+      "args": ["run", "mcp-server"],
+      "cwd": "/path/to/yaaaalrag"
+    }
+  }
+}</code></pre>
+
+            <h2>How It Works</h2>
+            <p>
+                YAAAALRAG uses TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings via scikit-learn.
+                While this is keyword-based rather than semantic (unlike transformer models), it's fast, reliable,
+                and works entirely offline without downloading models.
+            </p>
+            <p>
+                The system creates 384-dimensional vectors and stores them in PostgreSQL with pgvector.
+                When you search, only relevant snippets are loaded into context, not entire files.
+            </p>
+
+            <h2>Troubleshooting</h2>
+
+            <h3>Database connection errors</h3>
+            <ul style="margin-left: 40px;">
+                <li>Verify PostgreSQL is running: <code>sudo systemctl status postgresql</code></li>
+                <li>Check your username in <code>config.ini</code> matches your PostgreSQL user</li>
+                <li>Ensure <code>notes_rag</code> database exists: <code>psql -l</code></li>
+            </ul>
+
+            <h3>Missing vectorizer.pkl</h3>
+            <p>Run <code>uv run ingest-notes</code> to generate the vectorizer.</p>
+
+            <h3>No search results</h3>
+            <ul style="margin-left: 40px;">
+                <li>Verify notes were ingested: <code>psql notes_rag -c "SELECT COUNT(*) FROM documents;"</code></li>
+                <li>Check that paths in <code>config.ini</code> are correct and contain .md files</li>
+            </ul>
+
+            <h2>Contributing</h2>
+            <p>
+                Contributions are welcome! Please feel free to submit a Pull Request.
+                All PRs will automatically run tests via GitHub Actions.
+            </p>
+        </div>
+
+        <footer>
+            <p>
+                Licensed under <a href="https://opensource.org/licenses/Apache-2.0">Apache 2.0</a> |
+                <a href="https://github.com/bradmontgomery/yaaaalrag">View on GitHub</a>
+            </p>
+        </footer>
+    </div>
+</body>
+</html>
