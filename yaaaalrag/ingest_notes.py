@@ -1,23 +1,20 @@
 #!/usr/bin/env python3
-import os
-import subprocess
-import psycopg2
-from pathlib import Path
-from sklearn.feature_extraction.text import TfidfVectorizer
-import json
 import configparser
+import json
+import os
 import pickle
+import subprocess
+from pathlib import Path
+
+import psycopg2
 from rich import print
+from sklearn.feature_extraction.text import TfidfVectorizer
 
 config = configparser.ConfigParser()
 config_path = Path.home() / ".yaaaalrag" / "config.ini"
 config.read(config_path)
 
-DIRS = [
-    d.strip()
-    for d in config.get("ingestion", "directories").strip().split("\n")
-    if d.strip()
-]
+DIRS = [d.strip() for d in config.get("ingestion", "directories").strip().split("\n") if d.strip()]
 DB_CONN = config.get("database", "connection")
 VECTORIZER_PATH = Path.home() / ".yaaaalrag" / config.get("embedding", "vectorizer_path")
 
@@ -34,9 +31,7 @@ def update_repos():
             print(f"[dim]Skipping non-git directory: {directory}[/dim]")
             continue
         try:
-            result = subprocess.run(
-                ["git", "pull"], cwd=path, capture_output=True, text=True
-            )
+            result = subprocess.run(["git", "pull"], cwd=path, capture_output=True, text=True)
             if result.returncode == 0:
                 print(f"[green]Updated: {directory}[/green]\n  {result.stdout.strip()}")
             else:

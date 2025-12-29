@@ -87,8 +87,9 @@ Creates 384-dimensional vectors and saves the fitted vectorizer to `vectorizer.p
 - `yaaaalrag/setup_db.py` - Database initialization
 - `yaaaalrag/ingest_notes.py` - Note ingestion and embedding
 - `yaaaalrag/server.py` - MCP server implementation
-- `config.ini` - Configuration (create from config.ini.example)
-- `setup_rag.sql` - SQL schema reference (automated by setup-db)
+- `config.ini.example` - Configuration template
+- `~/.yaaaalrag/config.ini` - User configuration (created by setup-db)
+- `~/.yaaaalrag/vectorizer.pkl` - TF-IDF vectorizer (created by ingest-notes)
 
 ## Troubleshooting
 
