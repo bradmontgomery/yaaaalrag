@@ -1,5 +1,9 @@
 # YAAAALRAG: yet another attempt at a local RAG / MCP server
 
+[![Tests](https://github.com/bradmontgomery/yaaaalrag/actions/workflows/test.yml/badge.svg)](https://github.com/bradmontgomery/yaaaalrag/actions/workflows/test.yml)
+[![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+
 A completely offline RAG (Retrieval-Augmented Generation) system that provides semantic search over your markdown
 notes through the Model Context Protocol (MCP).
 
