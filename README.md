@@ -1,6 +1,7 @@
 # YAAAALRAG: yet another attempt at a local RAG / MCP server
 
-A completely offline RAG (Retrieval-Augmented Generation) system that provides semantic search over your markdown notes through the Model Context Protocol (MCP).
+A completely offline RAG (Retrieval-Augmented Generation) system that provides semantic search over your markdown
+notes through the Model Context Protocol (MCP).
 
 ## Prerequisites
 
@@ -9,6 +10,7 @@ A completely offline RAG (Retrieval-Augmented Generation) system that provides s
 - uv (Python package manager)
 
 Install pgvector:
+
 ```bash
 sudo apt-get install postgresql-16-pgvector
 ```
@@ -26,7 +28,7 @@ sudo apt-get install postgresql-16-pgvector
    ```bash
    uv run setup-db
    ```
-   
+
    This will:
    - Create `~/.yaaaalrag/` directory
    - Copy `config.ini.example` to `~/.yaaaalrag/config.ini`
@@ -36,7 +38,7 @@ sudo apt-get install postgresql-16-pgvector
    ```bash
    # Edit ~/.yaaaalrag/config.ini with your settings
    ```
-   
+
    Key settings to update:
    - `database.connection`: Your PostgreSQL connection string
    - `ingestion.directories`: Paths to your markdown notes/wikis
@@ -54,7 +56,8 @@ sudo apt-get install postgresql-16-pgvector
 
 ## Usage
 
-Once running, the MCP server provides a `search_notes` tool that performs semantic search across your ingested markdown files. Configure your MCP client to connect to this server.
+Once running, the MCP server provides a `search_notes` tool that performs semantic search across your ingested
+markdown files. Configure your MCP client to connect to this server.
 
 Example MCP client configuration (for Claude Desktop):
 ```json
@@ -78,9 +81,12 @@ Example MCP client configuration (for Claude Desktop):
 
 ### Notes on embedding
 
-Uses TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings via `scikit-learn`. This is keyword-based rather than semantic (unlike transformer models), but it's fast, reliable, and works entirely offline without downloading models.
+Uses TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings via `scikit-learn`. This is
+keyword-based rather than semantic (unlike transformer models), but it's fast, reliable, and works entirely
+offline without downloading models.
 
-Creates 384-dimensional vectors and saves the fitted vectorizer to `vectorizer.pkl` for consistent embeddings between ingestion and search.
+Creates 384-dimensional vectors and saves the fitted vectorizer to `vectorizer.pkl` for consistent embeddings
+between ingestion and search.
 
 ## Project Structure
 
