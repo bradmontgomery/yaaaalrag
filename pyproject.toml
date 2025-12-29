@@ -1,9 +1,10 @@
 [project]
 name = "yaaaalrag"
-version = "0.1.0"
+version = "0.2.0"
 description = "A locally running MCP for RAG-like information retreival."
 readme = "README.md"
 requires-python = ">=3.13"
+license = {text = "Apache-2.0"}
 dependencies = [
     "psycopg2-binary",
     "scikit-learn",
