@@ -30,7 +30,7 @@ class TestGetEmbedding:
 
     def setup_method(self):
         """Reset global vectorizer before each test."""
-        yaaaalrag.server.vectorizer = None
+        server.vectorizer = None
 
     @patch("builtins.open", new_callable=mock_open, read_data=b"pickled_data")
     @patch("yaaaalrag.server.pickle.load")
@@ -45,12 +45,12 @@ class TestGetEmbedding:
         )
         mock_pickle.return_value = mock_vectorizer
 
-        result = yaaaalrag.server.get_embedding("test text")
+        result = server.get_embedding("test text")
 
         assert result == [0.1, 0.2, 0.3]
         mock_pickle.assert_called_once()
         mock_logger.info.assert_called_with("Vectorizer loaded successfully")
-        assert yaaaalrag.server.vectorizer is mock_vectorizer
+        assert server.vectorizer is mock_vectorizer
 
     def test_get_embedding_reuses_loaded_vectorizer(self):
         """Test that vectorizer is reused on subsequent calls."""
@@ -58,9 +58,9 @@ class TestGetEmbedding:
         mock_vectorizer.transform.return_value.toarray.return_value = np.array(
             [[0.4, 0.5]]
         )
-        yaaaalrag.server.vectorizer = mock_vectorizer
+        server.vectorizer = mock_vectorizer
 
-        result = yaaaalrag.server.get_embedding("test text")
+        result = server.get_embedding("test text")
 
         assert result == [0.4, 0.5]
         mock_vectorizer.transform.assert_called_once_with(["test text"])
@@ -70,7 +70,7 @@ class TestGetEmbedding:
     def test_get_embedding_file_not_found_error(self, mock_logger, mock_file):
         """Test error handling when vectorizer file doesn't exist."""
         with pytest.raises(FileNotFoundError):
-            yaaaalrag.server.get_embedding("test text")
+            server.get_embedding("test text")
 
         mock_logger.error.assert_called_once()
         assert "Failed to load vectorizer" in mock_logger.error.call_args[0][0]
@@ -81,7 +81,7 @@ class TestGetEmbedding:
     def test_get_embedding_pickle_load_error(self, mock_logger, mock_pickle, mock_file):
         """Test error handling when pickle loading fails."""
         with pytest.raises(Exception, match="Pickle error"):
-            yaaaalrag.server.get_embedding("test text")
+            server.get_embedding("test text")
 
         mock_logger.error.assert_called_once()
 
@@ -89,9 +89,9 @@ class TestGetEmbedding:
         """Test get_embedding with empty string."""
         mock_vectorizer = Mock()
         mock_vectorizer.transform.return_value.toarray.return_value = np.array([[0.0]])
-        yaaaalrag.server.vectorizer = mock_vectorizer
+        server.vectorizer = mock_vectorizer
 
-        result = yaaaalrag.server.get_embedding("")
+        result = server.get_embedding("")
 
         assert result == [0.0]
         mock_vectorizer.transform.assert_called_once_with([""])
@@ -104,7 +104,7 @@ class TestListTools:
     @patch("yaaaalrag.server.logger")
     async def test_list_tools_returns_correct_schema(self, mock_logger):
         """Test that list_tools returns the expected tool definition."""
-        tools = await yaaaalrag.server.list_tools()
+        tools = await server.list_tools()
 
         assert len(tools) == 1
         tool = tools[0]
@@ -142,7 +142,7 @@ class TestSearchNotes:
         mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
         mock_connect.return_value = mock_conn
 
-        result = await yaaaalrag.server.search_notes(
+        result = await server.search_notes(
             "search_notes", {"query": "test query", "limit": 2}
         )
 
@@ -179,7 +179,7 @@ class TestSearchNotes:
         mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
         mock_connect.return_value = mock_conn
 
-        result = await yaaaalrag.server.search_notes(
+        result = await server.search_notes(
             "search_notes", {"query": "nonexistent"}
         )
 
@@ -202,7 +202,7 @@ class TestSearchNotes:
             mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
             mock_connect.return_value = mock_conn
 
-            await yaaaalrag.server.search_notes("search_notes", {"query": "test"})
+            await server.search_notes("search_notes", {"query": "test"})
 
             # Verify default limit of 5 is used
             mock_logger.info.assert_any_call("Searching for: test (limit: 5)")
@@ -212,7 +212,7 @@ class TestSearchNotes:
     @patch("yaaaalrag.server.logger")
     async def test_search_notes_embedding_error(self, mock_logger, mock_get_embedding):
         """Test error handling when get_embedding fails."""
-        result = await yaaaalrag.server.search_notes("search_notes", {"query": "test"})
+        result = await server.search_notes("search_notes", {"query": "test"})
 
         assert len(result.content) == 1
         assert "Error: Embedding error" in result.content[0].text
@@ -232,7 +232,7 @@ class TestSearchNotes:
         """Test error handling when database connection fails."""
         mock_get_embedding.return_value = [0.1] * 384
 
-        result = await yaaaalrag.server.search_notes("search_notes", {"query": "test"})
+        result = await server.search_notes("search_notes", {"query": "test"})
 
         assert len(result.content) == 1
         assert "Error: DB connection failed" in result.content[0].text
@@ -243,7 +243,7 @@ class TestSearchNotes:
     @pytest.mark.asyncio
     async def test_search_notes_wrong_tool_name(self):
         """Test function behavior with wrong tool name (should return None)."""
-        result = await yaaaalrag.server.search_notes("wrong_tool", {"query": "test"})
+        result = await server.search_notes("wrong_tool", {"query": "test"})
 
         # Function should return None for unrecognized tool names
         assert result is None
@@ -265,7 +265,7 @@ class TestSearchNotes:
         mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
         mock_connect.return_value = mock_conn
 
-        result = await yaaaalrag.server.search_notes("search_notes", {"query": "test"})
+        result = await server.search_notes("search_notes", {"query": "test"})
 
         output_text = result.content[0].text
         assert "..." not in output_text
@@ -292,7 +292,7 @@ class TestMainFunction:
         )
         mock_init_options.return_value = {}
 
-        await yaaaalrag.server.main()
+        await server.async_main()
 
         mock_logger.info.assert_any_call("Starting stdio server")
         mock_logger.info.assert_any_call("Server initialized, running...")
@@ -307,7 +307,7 @@ class TestMainFunction:
     async def test_main_server_error(self, mock_logger, mock_stdio_server):
         """Test main function error handling."""
         with pytest.raises(Exception, match="Server error"):
-            await yaaaalrag.server.main()
+            await server.async_main()
 
         mock_logger.error.assert_called_once_with("Server error: Server error")
 
@@ -317,11 +317,11 @@ class TestMainEntryPoint:
 
     def test_main_entry_point_exists(self):
         """Test that the main entry point code exists in the module."""
-        with open("/home/brad/yaaaalrag.server/src/yaaaalrag.server.py", "r") as f:
+        with open("/home/brad/yaaaalrag/yaaaalrag/server.py", "r") as f:
             source = f.read()
 
         assert 'if __name__ == "__main__":' in source
-        assert "asyncio.run(main())" in source
+        assert "asyncio.run(async_main())" in source
         assert 'logger.info("MCP RAG server starting...")' in source
 
 
@@ -346,7 +346,7 @@ class TestEdgeCasesAndBoundaries:
         mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
         mock_connect.return_value = mock_conn
 
-        result = await yaaaalrag.server.search_notes("search_notes", {"query": "test"})
+        result = await server.search_notes("search_notes", {"query": "test"})
 
         output_text = result.content[0].text
         assert "..." not in output_text  # Exactly 500 chars should not be truncated
@@ -356,7 +356,7 @@ class TestEdgeCasesAndBoundaries:
     async def test_search_notes_missing_query_key(self):
         """Test search_notes with missing query key in arguments."""
         with pytest.raises(KeyError):
-            await yaaaalrag.server.search_notes("search_notes", {"limit": 5})
+            await server.search_notes("search_notes", {"limit": 5})
 
     @pytest.mark.asyncio
     @patch("yaaaalrag.server.get_embedding")
@@ -372,7 +372,7 @@ class TestEdgeCasesAndBoundaries:
         mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
         mock_connect.return_value = mock_conn
 
-        result = await yaaaalrag.server.search_notes(
+        result = await server.search_notes(
             "search_notes", {"query": "test", "limit": 0}
         )
 
