@@ -317,7 +317,10 @@ class TestMainEntryPoint:
 
     def test_main_entry_point_exists(self):
         """Test that the main entry point code exists in the module."""
-        with open("/home/brad/yaaaalrag/yaaaalrag/server.py", "r") as f:
+        import yaaaalrag.server
+        server_file = yaaaalrag.server.__file__
+        
+        with open(server_file, "r") as f:
             source = f.read()
 
         assert 'if __name__ == "__main__":' in source
