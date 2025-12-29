@@ -1,36 +1,108 @@
-# yet another attempt at a local RAG / MCP server
+# YAAAALRAG: yet another attempt at a local RAG / MCP server
+
+A completely offline RAG (Retrieval-Augmented Generation) system that provides semantic search over your markdown notes through the Model Context Protocol (MCP).
+
+## Prerequisites
+
+- PostgreSQL 16+ with pgvector extension
+- Python 3.13+
+- uv (Python package manager)
+
+Install pgvector:
+```bash
+sudo apt-get install postgresql-16-pgvector
+```
 
 ## Setup
 
-1. Install pgvector: `sudo apt-get install postgresql-16-pgvector`
-2. Setup database: `psql -f setup_rag.sql`
-3. Install dependencies: `uv sync`
-4. Ingest notes: `uv run ingest-notes` (one-time or periodic)
-5. Run MCP server: `uv run mcp-server`
+1. **Clone and install dependencies:**
+   ```bash
+   git clone <repo-url>
+   cd mcp_rag_server
+   uv sync
+   ```
+
+2. **Configure the application:**
+   ```bash
+   cp config.ini.example config.ini
+   # Edit config.ini with your settings
+   ```
+   
+   Key settings to update:
+   - `database.connection`: Your PostgreSQL username
+   - `ingestion.directories`: Paths to your markdown notes/wikis
+
+3. **Setup database:**
+   ```bash
+   uv run setup-db
+   ```
+
+4. **Ingest your notes:**
+   ```bash
+   uv run ingest-notes
+   ```
+   Run this periodically to update the index with new/changed notes.
+
+5. **Run the MCP server:**
+   ```bash
+   uv run mcp-server
+   ```
+
+## Usage
+
+Once running, the MCP server provides a `search_notes` tool that performs semantic search across your ingested markdown files. Configure your MCP client to connect to this server.
+
+Example MCP client configuration (for Claude Desktop):
+```json
+{
+  "mcpServers": {
+    "notes-rag": {
+      "command": "uv",
+      "args": ["run", "mcp-server"],
+      "cwd": "/path/to/mcp_rag_server"
+    }
+  }
+}
+```
 
 ## How it works
 
-- Your markdown files are embedded and stored in PostgreSQL with pgvector
-- The MCP server provides a search_notes tool that does semantic search
-- When you ask questions, I'll automatically search your notes for relevant context
-- Only relevant snippets are loaded into context, not everything
+- Markdown files are embedded using TF-IDF and stored in PostgreSQL with pgvector
+- The MCP server provides a `search_notes` tool for semantic search
+- Only relevant snippets are loaded into context, not entire files
+- Everything runs completely offline - no external API calls
 
 ### Notes on embedding
 
-We're using TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings because the `sentence-transformers` python package depends on the `all-MiniLM-L6-v2` model (from [HuggingFace](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)), and we block access to that.
+Uses TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings via `scikit-learn`. This is keyword-based rather than semantic (unlike transformer models), but it's fast, reliable, and works entirely offline without downloading models.
 
-Anyway... It:
+Creates 384-dimensional vectors and saves the fitted vectorizer to `vectorizer.pkl` for consistent embeddings between ingestion and search.
 
-- Works completely offline - no downloads needed
-- Uses scikit-learn which we can install.
-- Creates a 384-dimensional vector just like before
-- Saves the fitted vectorizer to vectorizer.pkl so the MCP server can use the same vocabulary
+## Project Structure
 
-TF-IDF is keyword-based rather than semantic, so it won't understand synonyms as well as transformer models, but it's fast, reliable, and works entirely offline.
+- `mcp_rag_server/setup_db.py` - Database initialization
+- `mcp_rag_server/ingest_notes.py` - Note ingestion and embedding
+- `mcp_rag_server/mcp_rag_server.py` - MCP server implementation
+- `config.ini` - Configuration (create from config.ini.example)
+- `setup_rag.sql` - SQL schema reference (automated by setup-db)
 
-## Optional improvements
+## Troubleshooting
+
+**Database connection errors:**
+- Verify PostgreSQL is running: `sudo systemctl status postgresql`
+- Check your username in `config.ini` matches your PostgreSQL user
+- Ensure `notes_rag` database exists: `psql -l`
+
+**Missing vectorizer.pkl:**
+- Run `uv run ingest-notes` to generate the vectorizer
+
+**No search results:**
+- Verify notes were ingested: `psql notes_rag -c "SELECT COUNT(*) FROM documents;"`
+- Check that paths in `config.ini` are correct and contain .md files
+
+## Potential future improvements
 
 - Chunk large documents before embedding
 - Add incremental updates instead of full re-ingestion
-- Use better embedding models (text-embedding-3-large)
-- Add metadata filtering (by date, directory, etc.)
+- Use transformer-based embedding models (e.g., sentence-transformers)
+- Add metadata filtering (by date, directory, tags)

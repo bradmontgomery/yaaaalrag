@@ -9,13 +9,20 @@ dependencies = [
     "scikit-learn",
     "mcp",
     "rich",
-    "pip-tools",
+]
+
+[project.optional-dependencies]
+dev = [
     "ruff",
-    "fastmcp",
     "pytest",
     "pytest-asyncio",
 ]
 
 [project.scripts]
+setup-db = "mcp_rag_server.setup_db:main"
 ingest-notes = "mcp_rag_server.ingest_notes:main"
 mcp-server = "mcp_rag_server.mcp_rag_server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
