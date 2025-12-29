@@ -13,4 +13,4 @@ directories =
 server_name = notes-rag
 
 [logging]
-log_file = /tmp/mcp_rag_server.log
+log_file = /tmp/yaaaalrag.log

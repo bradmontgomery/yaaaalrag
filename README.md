@@ -18,7 +18,7 @@ sudo apt-get install postgresql-16-pgvector
 1. **Clone and install dependencies:**
    ```bash
    git clone <repo-url>
-   cd mcp_rag_server
+   cd yaaaalrag
    uv sync
    ```
 
@@ -59,7 +59,7 @@ Example MCP client configuration (for Claude Desktop):
     "notes-rag": {
       "command": "uv",
       "args": ["run", "mcp-server"],
-      "cwd": "/path/to/mcp_rag_server"
+      "cwd": "/path/to/yaaaalrag"
     }
   }
 }
@@ -80,9 +80,9 @@ Creates 384-dimensional vectors and saves the fitted vectorizer to `vectorizer.p
 
 ## Project Structure
 
-- `mcp_rag_server/setup_db.py` - Database initialization
-- `mcp_rag_server/ingest_notes.py` - Note ingestion and embedding
-- `mcp_rag_server/mcp_rag_server.py` - MCP server implementation
+- `yaaaalrag/setup_db.py` - Database initialization
+- `yaaaalrag/ingest_notes.py` - Note ingestion and embedding
+- `yaaaalrag/server.py` - MCP server implementation
 - `config.ini` - Configuration (create from config.ini.example)
 - `setup_rag.sql` - SQL schema reference (automated by setup-db)
 
