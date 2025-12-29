@@ -10,7 +10,8 @@ import pickle
 from rich import print
 
 config = configparser.ConfigParser()
-config.read(os.path.join(os.path.dirname(__file__), "..", "config.ini"))
+config_path = Path.home() / ".yaaaalrag" / "config.ini"
+config.read(config_path)
 
 DIRS = [
     d.strip()
@@ -18,9 +19,7 @@ DIRS = [
     if d.strip()
 ]
 DB_CONN = config.get("database", "connection")
-VECTORIZER_PATH = os.path.join(
-    os.path.dirname(__file__), "..", config.get("embedding", "vectorizer_path")
-)
+VECTORIZER_PATH = Path.home() / ".yaaaalrag" / config.get("embedding", "vectorizer_path")
 
 
 def update_repos():

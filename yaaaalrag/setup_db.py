@@ -1,14 +1,33 @@
 #!/usr/bin/env python3
+import os
 import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
+from pathlib import Path
 from rich import print
+import shutil
 
 def main():
+    # Create ~/.yaaaalrag directory
+    config_dir = Path.home() / ".yaaaalrag"
+    config_dir.mkdir(exist_ok=True)
+    print(f"[green]Created config directory: {config_dir}[/green]")
+    
+    # Copy config.ini.example if config.ini doesn't exist
+    config_file = config_dir / "config.ini"
+    if not config_file.exists():
+        example_file = Path(__file__).parent.parent / "config.ini.example"
+        if example_file.exists():
+            shutil.copy(example_file, config_file)
+            print(f"[yellow]Created {config_file} from template[/yellow]")
+            print(f"[yellow]Please edit {config_file} with your settings[/yellow]")
+        else:
+            print(f"[red]Warning: config.ini.example not found[/red]")
+    
     print("[bold]Setting up notes_rag database...[/bold]")
     
     # Connect to default postgres database to create new database
     try:
-        conn = psycopg2.connect(dbname='postgres', user='brad')
+        conn = psycopg2.connect(dbname='postgres')
         conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
         cur = conn.cursor()
         
@@ -30,7 +49,7 @@ def main():
     
     # Connect to notes_rag database to create extension and table
     try:
-        conn = psycopg2.connect(dbname='notes_rag', user='brad')
+        conn = psycopg2.connect(dbname='notes_rag')
         cur = conn.cursor()
         
         # Create vector extension

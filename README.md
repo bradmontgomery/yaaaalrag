@@ -22,20 +22,24 @@ sudo apt-get install postgresql-16-pgvector
    uv sync
    ```
 
-2. **Configure the application:**
-   ```bash
-   cp config.ini.example config.ini
-   # Edit config.ini with your settings
-   ```
-   
-   Key settings to update:
-   - `database.connection`: Your PostgreSQL username
-   - `ingestion.directories`: Paths to your markdown notes/wikis
-
-3. **Setup database:**
+2. **Setup database and configuration:**
    ```bash
    uv run setup-db
    ```
+   
+   This will:
+   - Create `~/.yaaaalrag/` directory
+   - Copy `config.ini.example` to `~/.yaaaalrag/config.ini`
+   - Create the PostgreSQL database and tables
+
+3. **Configure the application:**
+   ```bash
+   # Edit ~/.yaaaalrag/config.ini with your settings
+   ```
+   
+   Key settings to update:
+   - `database.connection`: Your PostgreSQL connection string
+   - `ingestion.directories`: Paths to your markdown notes/wikis
 
 4. **Ingest your notes:**
    ```bash
