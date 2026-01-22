@@ -3,12 +3,11 @@ Test for JSON parsing errors in MCP server communication.
 Tests the specific error case where malformed JSON is received.
 """
 
-import pytest
 import json
-from unittest.mock import Mock, patch, AsyncMock
-from pydantic import ValidationError
+from unittest.mock import patch
 
-import yaaaalrag.server as server
+import pytest
+from pydantic import ValidationError
 
 
 class TestJSONParsingErrors:
@@ -18,22 +17,21 @@ class TestJSONParsingErrors:
         """Test edge cases in JSON parsing that could cause the reported errors."""
         # These are the exact inputs from the error messages
         problematic_inputs = [
-            "t\n",     # Partial JSON
-            "\n",      # Just newline
-            "{\n",     # Incomplete JSON object
-            "",        # Empty string
+            "t\n",  # Partial JSON
+            "\n",  # Just newline
+            "{\n",  # Incomplete JSON object
+            "",  # Empty string
             "null\n",  # Valid JSON but unexpected for JSON-RPC
         ]
-        
+
         for test_input in problematic_inputs:
             try:
                 parsed = json.loads(test_input.strip())
                 # If it parses successfully, verify it's not a valid JSON-RPC message
                 if isinstance(parsed, dict):
                     # Valid JSON-RPC requires jsonrpc field and method/result/error
-                    is_valid_jsonrpc = (
-                        parsed.get('jsonrpc') == '2.0' and 
-                        ('method' in parsed or 'result' in parsed or 'error' in parsed)
+                    is_valid_jsonrpc = parsed.get("jsonrpc") == "2.0" and (
+                        "method" in parsed or "result" in parsed or "error" in parsed
                     )
                     assert not is_valid_jsonrpc, f"Unexpected valid JSON-RPC: {parsed}"
             except json.JSONDecodeError as e:
@@ -46,19 +44,19 @@ class TestJSONParsingErrors:
         # Test cases that would trigger JSONRPCMessage validation errors
         invalid_messages = [
             '{"invalid": "message"}',  # Missing required fields
-            '{"jsonrpc": "2.0"}',      # Missing method/result/error
-            '{"method": 123}',         # Wrong type for method
+            '{"jsonrpc": "2.0"}',  # Missing method/result/error
+            '{"method": 123}',  # Wrong type for method
             '{"jsonrpc": "1.0", "method": "test"}',  # Wrong jsonrpc version
         ]
-        
+
         for invalid_msg in invalid_messages:
             try:
                 parsed = json.loads(invalid_msg)
                 # Verify these are structurally invalid for JSON-RPC
                 is_valid = (
-                    parsed.get('jsonrpc') == '2.0' and
-                    ('method' in parsed or 'result' in parsed or 'error' in parsed) and
-                    (not 'method' in parsed or isinstance(parsed['method'], str))
+                    parsed.get("jsonrpc") == "2.0"
+                    and ("method" in parsed or "result" in parsed or "error" in parsed)
+                    and ("method" not in parsed or isinstance(parsed["method"], str))
                 )
                 assert not is_valid, f"Message should be invalid: {parsed}"
             except json.JSONDecodeError:
@@ -69,32 +67,32 @@ class TestJSONParsingErrors:
         """Simulate the exact error conditions reported in the logs."""
         # Test the specific inputs that caused the original errors
         error_cases = [
-            ("t\n", "expecting"),     # Will get "Expecting value" error
-            ("\n", "expecting"),      # Will get "Expecting value" error  
-            ("{\n", "expecting"),     # Will get "Expecting" error for incomplete object
+            ("t\n", "expecting"),  # Will get "Expecting value" error
+            ("\n", "expecting"),  # Will get "Expecting value" error
+            ("{\n", "expecting"),  # Will get "Expecting" error for incomplete object
         ]
-        
+
         for input_text, expected_error_type in error_cases:
             with pytest.raises(json.JSONDecodeError) as exc_info:
                 json.loads(input_text)
-            
+
             error_msg = str(exc_info.value).lower()
             assert expected_error_type.lower() in error_msg
 
     @pytest.mark.asyncio
     async def test_server_error_logging(self):
         """Test that server properly logs JSON parsing errors."""
-        with patch('yaaaalrag.server.logger') as mock_logger:
+        with patch("yaaaalrag.server.logger") as mock_logger:
             # Simulate a scenario where the server would encounter JSON errors
             # This tests the logging behavior without actually triggering MCP internals
-            
+
             try:
                 # Simulate what happens when bad JSON is received
                 json.loads("t\n")
             except json.JSONDecodeError as e:
                 # This is what the server should do - log the error
                 mock_logger.error(f"JSON parsing error: {e}")
-                
+
             # Verify logging would occur
             mock_logger.error.assert_called_once()
 
@@ -104,11 +102,7 @@ class TestJSONParsingErrors:
         try:
             # Create a validation error similar to what MCP would raise
             error_data = [
-                {
-                    "type": "json_invalid",
-                    "input": "t\n",
-                    "ctx": {"error": "expected ident at line 2 column 0"}
-                }
+                {"type": "json_invalid", "input": "t\n", "ctx": {"error": "expected ident at line 2 column 0"}}
             ]
             raise ValidationError.from_exception_data("JSONRPCMessage", error_data)
         except ValidationError as e:

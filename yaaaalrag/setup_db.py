@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import os
 import shutil
 from pathlib import Path
 
@@ -23,7 +22,7 @@ def main():
             print(f"[yellow]Created {config_file} from template[/yellow]")
             print(f"[yellow]Please edit {config_file} with your settings[/yellow]")
         else:
-            print(f"[red]Warning: config.ini.example not found[/red]")
+            print("[red]Warning: config.ini.example not found[/red]")
 
     print("[bold]Setting up notes_rag database...[/bold]")
 

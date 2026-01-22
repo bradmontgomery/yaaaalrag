@@ -3,9 +3,10 @@ Comprehensive test suite for server.py with 100% coverage.
 Tests all functions, branches, error paths, and edge cases.
 """
 
-import pytest
-from unittest.mock import Mock, patch, mock_open, MagicMock
+from unittest.mock import MagicMock, Mock, mock_open, patch
+
 import numpy as np
+import pytest
 
 # Import the module under test
 import yaaaalrag.server as server
@@ -35,14 +36,10 @@ class TestGetEmbedding:
     @patch("builtins.open", new_callable=mock_open, read_data=b"pickled_data")
     @patch("yaaaalrag.server.pickle.load")
     @patch("yaaaalrag.server.logger")
-    def test_get_embedding_loads_vectorizer_first_time(
-        self, mock_logger, mock_pickle, mock_file
-    ):
+    def test_get_embedding_loads_vectorizer_first_time(self, mock_logger, mock_pickle, mock_file):
         """Test vectorizer loading on first call."""
         mock_vectorizer = Mock()
-        mock_vectorizer.transform.return_value.toarray.return_value = np.array(
-            [[0.1, 0.2, 0.3]]
-        )
+        mock_vectorizer.transform.return_value.toarray.return_value = np.array([[0.1, 0.2, 0.3]])
         mock_pickle.return_value = mock_vectorizer
 
         result = server.get_embedding("test text")
@@ -55,9 +52,7 @@ class TestGetEmbedding:
     def test_get_embedding_reuses_loaded_vectorizer(self):
         """Test that vectorizer is reused on subsequent calls."""
         mock_vectorizer = Mock()
-        mock_vectorizer.transform.return_value.toarray.return_value = np.array(
-            [[0.4, 0.5]]
-        )
+        mock_vectorizer.transform.return_value.toarray.return_value = np.array([[0.4, 0.5]])
         server.vectorizer = mock_vectorizer
 
         result = server.get_embedding("test text")
@@ -125,9 +120,7 @@ class TestSearchNotes:
     @patch("yaaaalrag.server.get_embedding")
     @patch("yaaaalrag.server.psycopg2.connect")
     @patch("yaaaalrag.server.logger")
-    async def test_search_notes_successful_search_with_results(
-        self, mock_logger, mock_connect, mock_get_embedding
-    ):
+    async def test_search_notes_successful_search_with_results(self, mock_logger, mock_connect, mock_get_embedding):
         """Test successful search returning results."""
         mock_get_embedding.return_value = [0.1] * 384
 
@@ -142,9 +135,7 @@ class TestSearchNotes:
         mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
         mock_connect.return_value = mock_conn
 
-        result = await server.search_notes(
-            "search_notes", {"query": "test query", "limit": 2}
-        )
+        result = await server.search_notes("search_notes", {"query": "test query", "limit": 2})
 
         assert len(result.content) == 1
         output_text = result.content[0].text
@@ -165,9 +156,7 @@ class TestSearchNotes:
     @patch("yaaaalrag.server.get_embedding")
     @patch("yaaaalrag.server.psycopg2.connect")
     @patch("yaaaalrag.server.logger")
-    async def test_search_notes_no_results(
-        self, mock_logger, mock_connect, mock_get_embedding
-    ):
+    async def test_search_notes_no_results(self, mock_logger, mock_connect, mock_get_embedding):
         """Test search returning no results."""
         mock_get_embedding.return_value = [0.1] * 384
 
@@ -179,9 +168,7 @@ class TestSearchNotes:
         mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
         mock_connect.return_value = mock_conn
 
-        result = await server.search_notes(
-            "search_notes", {"query": "nonexistent"}
-        )
+        result = await server.search_notes("search_notes", {"query": "nonexistent"})
 
         assert len(result.content) == 1
         assert result.content[0].text == "No results found"
@@ -216,19 +203,13 @@ class TestSearchNotes:
 
         assert len(result.content) == 1
         assert "Error: Embedding error" in result.content[0].text
-        mock_logger.error.assert_called_once_with(
-            "Error during search: Embedding error"
-        )
+        mock_logger.error.assert_called_once_with("Error during search: Embedding error")
 
     @pytest.mark.asyncio
     @patch("yaaaalrag.server.get_embedding")
-    @patch(
-        "yaaaalrag.server.psycopg2.connect", side_effect=Exception("DB connection failed")
-    )
+    @patch("yaaaalrag.server.psycopg2.connect", side_effect=Exception("DB connection failed"))
     @patch("yaaaalrag.server.logger")
-    async def test_search_notes_database_error(
-        self, mock_logger, mock_connect, mock_get_embedding
-    ):
+    async def test_search_notes_database_error(self, mock_logger, mock_connect, mock_get_embedding):
         """Test error handling when database connection fails."""
         mock_get_embedding.return_value = [0.1] * 384
 
@@ -236,9 +217,7 @@ class TestSearchNotes:
 
         assert len(result.content) == 1
         assert "Error: DB connection failed" in result.content[0].text
-        mock_logger.error.assert_called_once_with(
-            "Error during search: DB connection failed"
-        )
+        mock_logger.error.assert_called_once_with("Error during search: DB connection failed")
 
     @pytest.mark.asyncio
     async def test_search_notes_wrong_tool_name(self):
@@ -251,9 +230,7 @@ class TestSearchNotes:
     @pytest.mark.asyncio
     @patch("yaaaalrag.server.get_embedding")
     @patch("yaaaalrag.server.psycopg2.connect")
-    async def test_search_notes_short_content_no_truncation(
-        self, mock_connect, mock_get_embedding
-    ):
+    async def test_search_notes_short_content_no_truncation(self, mock_connect, mock_get_embedding):
         """Test that short content doesn't get truncation indicator."""
         mock_get_embedding.return_value = [0.1] * 384
 
@@ -280,9 +257,7 @@ class TestMainFunction:
     @patch("yaaaalrag.server.app.run")
     @patch("yaaaalrag.server.app.create_initialization_options")
     @patch("yaaaalrag.server.logger")
-    async def test_main_successful_execution(
-        self, mock_logger, mock_init_options, mock_app_run, mock_stdio_server
-    ):
+    async def test_main_successful_execution(self, mock_logger, mock_init_options, mock_app_run, mock_stdio_server):
         """Test successful main function execution."""
         mock_read_stream = Mock()
         mock_write_stream = Mock()
@@ -318,8 +293,9 @@ class TestMainEntryPoint:
     def test_main_entry_point_exists(self):
         """Test that the main entry point code exists in the module."""
         import yaaaalrag.server
+
         server_file = yaaaalrag.server.__file__
-        
+
         with open(server_file, "r") as f:
             source = f.read()
 
@@ -334,9 +310,7 @@ class TestEdgeCasesAndBoundaries:
     @pytest.mark.asyncio
     @patch("yaaaalrag.server.get_embedding")
     @patch("yaaaalrag.server.psycopg2.connect")
-    async def test_search_notes_exactly_500_chars(
-        self, mock_connect, mock_get_embedding
-    ):
+    async def test_search_notes_exactly_500_chars(self, mock_connect, mock_get_embedding):
         """Test content exactly at 500 character boundary."""
         mock_get_embedding.return_value = [0.1] * 384
 
@@ -375,8 +349,6 @@ class TestEdgeCasesAndBoundaries:
         mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
         mock_connect.return_value = mock_conn
 
-        result = await server.search_notes(
-            "search_notes", {"query": "test", "limit": 0}
-        )
+        result = await server.search_notes("search_notes", {"query": "test", "limit": 0})
 
         assert result.content[0].text == "No results found"

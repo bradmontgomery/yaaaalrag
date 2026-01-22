@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 import asyncio
-import os
-import psycopg2
-import pickle
-import logging
-from pathlib import Path
-from mcp.server import Server
-from mcp.types import Tool, TextContent, CallToolResult
-import mcp.server.stdio
 import configparser
+import logging
+import pickle
+from pathlib import Path
 
+import mcp.server.stdio
+import psycopg2
+from mcp.server import Server
+from mcp.types import CallToolResult, TextContent, Tool
+
+logger = logging.getLogger(__name__)
+
+# Load configuration
 config = configparser.ConfigParser()
 config_path = Path.home() / ".yaaaalrag" / "config.ini"
 
@@ -27,14 +30,14 @@ else:
     VECTORIZER_PATH = Path.home() / ".yaaaalrag" / "vectorizer.pkl"
     LOG_FILE = "/tmp/yaaaalrag.log"
 
+
 # Configure logging
 logging.basicConfig(
     filename=LOG_FILE,
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
-logger = logging.getLogger(__name__)
-
+logger.debug(f"Loading configuration from: {config_path}")
 logger.info(f"Starting MCP RAG server: {SERVER_NAME}")
 logger.info(f"Database connection: {DB_CONN}")
 logger.info(f"Vectorizer path: {VECTORIZER_PATH}")
@@ -46,7 +49,7 @@ vectorizer = None
 
 
 def get_embedding(text):
-    global vectorizer  # NOQA: Yeah, I know & I don't care.
+    global vectorizer  # noqa: PLW0603
     if vectorizer is None:
         try:
             with open(VECTORIZER_PATH, "rb") as f:
@@ -85,7 +88,7 @@ async def list_tools():
 async def search_notes(name: str, arguments: dict) -> CallToolResult | None:
     logger.info(f"call_tool invoked: {name} with args: {arguments}")
     if name == "search_notes":
-        query = arguments["query"]  # NOQA: It's fine.
+        query = arguments["query"]  # noqa: RUF100
         limit = arguments.get("limit", 5)
 
         logger.info(f"Searching for: {query} (limit: {limit})")
@@ -109,9 +112,7 @@ async def search_notes(name: str, arguments: dict) -> CallToolResult | None:
             logger.info(f"Found {len(results)} results")
 
             if not results:
-                return CallToolResult(
-                    content=[TextContent(type="text", text="No results found")]
-                )
+                return CallToolResult(content=[TextContent(type="text", text="No results found")])
 
             output = "\n\n".join(
                 [
@@ -122,9 +123,7 @@ async def search_notes(name: str, arguments: dict) -> CallToolResult | None:
             return CallToolResult(content=[TextContent(type="text", text=output)])
         except Exception as e:
             logger.error(f"Error during search: {e}")
-            return CallToolResult(
-                content=[TextContent(type="text", text=f"Error: {str(e)}")]
-            )
+            return CallToolResult(content=[TextContent(type="text", text=f"Error: {str(e)}")])
 
 
 async def async_main():
@@ -132,9 +131,7 @@ async def async_main():
     try:
         async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
             logger.info("Server initialized, running...")
-            await app.run(
-                read_stream, write_stream, app.create_initialization_options()
-            )
+            await app.run(read_stream, write_stream, app.create_initialization_options())
     except Exception as e:
         logger.error(f"Server error: {e}")
         raise
