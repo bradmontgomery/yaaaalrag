@@ -1,6 +1,6 @@
 [project]
 name = "yaaaalrag"
-version = "0.2.1"
+version = "0.2.2"
 description = "A locally running MCP for RAG-like information retreival."
 readme = "README.md"
 requires-python = ">=3.13"
