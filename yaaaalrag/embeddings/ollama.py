@@ -92,11 +92,16 @@ class OllamaEmbedder:
             json.JSONDecodeError: If response is not valid JSON
             KeyError: If response doesn't contain expected 'embedding' field
         """
+        # Import config to get timeout setting (avoid circular import at top level)
+        from yaaaalrag.config import config
+
+        timeout = int(config.get("embedding", "ollama_timeout", 30))
+
         url = f"{self._base_url}/api/embed"
         payload = {"model": self._model, "input": text}
 
         try:
-            response = requests.post(url, json=payload, timeout=30)
+            response = requests.post(url, json=payload, timeout=timeout)
             response.raise_for_status()
             data = response.json()
             embedding = data["embeddings"][0]

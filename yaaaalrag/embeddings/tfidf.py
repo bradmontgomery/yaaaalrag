@@ -38,14 +38,22 @@ class TfidfEmbedder:
             text: Text to embed
 
         Returns:
-            List of floats representing the TF-IDF embedding
+            List of floats representing the TF-IDF embedding.
+            Guaranteed to be exactly self._dimension length (padded with zeros if needed).
 
         Raises:
             RuntimeError: If embedder not fitted
         """
         if self._vectorizer is None:
             raise RuntimeError("Embedder not fitted. Call fit() first.")
-        return self._vectorizer.transform([text]).toarray()[0].tolist()
+
+        vector = self._vectorizer.transform([text]).toarray()[0].tolist()
+
+        # Pad with zeros if the vocabulary is smaller than the target dimension
+        if len(vector) < self._dimension:
+            vector.extend([0.0] * (self._dimension - len(vector)))
+
+        return vector
 
     def save(self, path: Path) -> None:
         """Save the fitted vectorizer to disk.

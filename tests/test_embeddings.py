@@ -255,15 +255,21 @@ class TestEmbedderIntegration:
         embedder2 = TfidfEmbedder()
 
         # Create diverse enough corpora
-        docs1 = [f"hello document {i}" for i in range(50)]
-        docs2 = [f"foo bar baz {i}" for i in range(50)]
+        # "common" word appears in all docs of set 1 (low IDF)
+        docs1 = [f"common document {i}" for i in range(50)]
+        # "common" word appears in only one doc of set 2 (high IDF)
+        docs2 = [f"foo bar baz {i}" for i in range(49)] + ["common"]
 
         embedder1.fit(docs1)
         embedder2.fit(docs2)
 
-        # Embeddings of "test" should be different due to different fit data
-        embed1 = embedder1.embed("test")
-        embed2 = embedder2.embed("test")
+        # Embeddings of "common" should be different due to different IDF values
+        embed1 = embedder1.embed("common")
+        embed2 = embedder2.embed("common")
+
+        # Verify vectors are not all zeros (word was found)
+        assert any(val != 0 for val in embed1), "embed1 is all zeros"
+        assert any(val != 0 for val in embed2), "embed2 is all zeros"
 
         assert embed1 != embed2
 

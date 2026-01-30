@@ -1,0 +1,133 @@
+"""Configuration management for YAAAALRAG."""
+
+import configparser
+import os
+from pathlib import Path
+from typing import Any
+
+# Default configuration values
+DEFAULT_CONFIG = {
+    "database": {
+        "connection": "dbname=notes_rag user=postgres",
+    },
+    "embedding": {
+        "model": "tfidf",
+        "vectorizer_path": "vectorizer.pkl",
+        "ollama_model": "",
+        "ollama_base_url": "http://127.0.0.1:11434",
+        "ollama_timeout": "30",
+    },
+    "ingestion": {
+        "directories": "",
+    },
+    "mcp": {
+        "server_name": "notes-rag",
+    },
+    "logging": {
+        "log_file": "/tmp/yaaaalrag.log",
+    },
+}
+
+# Constants
+MAX_CONTENT_LENGTH = 8000
+DEFAULT_BATCH_SIZE = 100
+CONFIG_DIR = Path.home() / ".yaaaalrag"
+CONFIG_FILE = CONFIG_DIR / "config.ini"
+
+
+class Config:
+    """Configuration manager."""
+
+    def __init__(self, config_path: Path = CONFIG_FILE):
+        """Initialize configuration.
+
+        Args:
+            config_path: Path to the configuration file
+        """
+        self.config_path = config_path
+        self._config = configparser.ConfigParser()
+        self._load()
+
+    def _load(self) -> None:
+        """Load configuration from file."""
+        if not self.config_path.exists():
+            # If config doesn't exist, we don't error out immediately,
+            # but users will likely face issues if they don't setup.
+            pass
+        self._config.read(self.config_path)
+
+    def get(self, section: str, key: str, fallback: Any = None) -> str:
+        """Get a configuration value.
+
+        Args:
+            section: Configuration section
+            key: Configuration key
+            fallback: Fallback value if key not found
+
+        Returns:
+            Configuration value
+        """
+        try:
+            return self._config.get(section, key, fallback=fallback)
+        except (configparser.NoSectionError, configparser.NoOptionError):
+            return fallback
+
+    def get_list(self, section: str, key: str) -> list[str]:
+        """Get a multiline configuration value as a list.
+
+        Args:
+            section: Configuration section
+            key: Configuration key
+
+        Returns:
+            List of strings
+        """
+        value = self.get(section, key, fallback="")
+        if not value:
+            return []
+        return [line.strip() for line in value.strip().split("\n") if line.strip()]
+
+    @property
+    def db_connection(self) -> str:
+        """Get database connection string."""
+        return self.get("database", "connection", DEFAULT_CONFIG["database"]["connection"])
+
+    @property
+    def embedder_model(self) -> str:
+        """Get embedder model name."""
+        return self.get("embedding", "model", DEFAULT_CONFIG["embedding"]["model"])
+
+    @property
+    def embedder_path(self) -> Path:
+        """Get absolute path to embedder file."""
+        rel_path = self.get("embedding", "vectorizer_path", DEFAULT_CONFIG["embedding"]["vectorizer_path"])
+        return CONFIG_DIR / rel_path
+
+    @property
+    def ollama_model(self) -> str:
+        """Get Ollama model name."""
+        return self.get("embedding", "ollama_model", DEFAULT_CONFIG["embedding"]["ollama_model"])
+
+    @property
+    def ollama_base_url(self) -> str:
+        """Get Ollama base URL."""
+        return self.get("embedding", "ollama_base_url", DEFAULT_CONFIG["embedding"]["ollama_base_url"])
+
+    @property
+    def ingestion_directories(self) -> list[str]:
+        """Get list of directories to ingest."""
+        return self.get_list("ingestion", "directories")
+
+    @property
+    def log_file(self) -> Path:
+        """Get log file path."""
+        return Path(self.get("logging", "log_file", DEFAULT_CONFIG["logging"]["log_file"]))
+
+    @property
+    def server_name(self) -> str:
+        """Get MCP server name."""
+        return self.get("mcp", "server_name", DEFAULT_CONFIG["mcp"]["server_name"])
+
+
+# Global config instance
+config = Config()

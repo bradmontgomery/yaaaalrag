@@ -10,6 +10,7 @@ vectorizer_path = vectorizer.pkl
 # Ollama configuration (only needed if model = ollama)
 # ollama_model = embeddinggemma:latest
 # ollama_base_url = http://127.0.0.1:11434
+# ollama_timeout = 30
 
 [ingestion]
 directories =
