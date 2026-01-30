@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 import configparser
 import json
-import pickle
 import subprocess
 from pathlib import Path
 
 import psycopg2
 from rich import print
-from sklearn.feature_extraction.text import TfidfVectorizer
+
+from yaaaalrag.embeddings import get_embedder
 
 config = configparser.ConfigParser()
 config_path = Path.home() / ".yaaaalrag" / "config.ini"
@@ -15,7 +15,12 @@ config.read(config_path)
 
 DIRS = [d.strip() for d in config.get("ingestion", "directories").strip().split("\n") if d.strip()]
 DB_CONN = config.get("database", "connection")
-VECTORIZER_PATH = Path.home() / ".yaaaalrag" / config.get("embedding", "vectorizer_path")
+EMBEDDER_MODEL = config.get("embedding", "model", fallback="tfidf")
+EMBEDDER_PATH = Path.home() / ".yaaaalrag" / config.get("embedding", "vectorizer_path")
+
+# Ollama-specific configuration
+OLLAMA_MODEL = config.get("embedding", "ollama_model", fallback=None)
+OLLAMA_BASE_URL = config.get("embedding", "ollama_base_url", fallback="http://127.0.0.1:11434")
 
 
 def update_repos():
@@ -45,7 +50,7 @@ def main():
     conn = psycopg2.connect(DB_CONN)
 
     # Collect all documents first
-    print(f"Collecting documents from:\n{'\n'.join(DIRS)}")
+    print(f"Collecting documents from:\n{chr(10).join(DIRS)}")
     documents = []
     file_paths = []
 
@@ -59,14 +64,24 @@ def main():
             except Exception as e:
                 print(f"Error reading {md_file}: {e}")
 
-    # Fit vectorizer on all documents
-    print(f"Fitting TF-IDF vectorizer on {len(documents)} documents...")
-    vectorizer = TfidfVectorizer(max_features=384, stop_words="english")
-    vectorizer.fit(documents)
+    # Get embedder and fit on all documents
+    print(f"Loading embedder model: {EMBEDDER_MODEL}")
+    embedder_class = get_embedder(EMBEDDER_MODEL)
 
-    # Save vectorizer for use by MCP server
-    with open(VECTORIZER_PATH, "wb") as f:
-        pickle.dump(vectorizer, f)
+    # Instantiate embedder with model-specific parameters
+    if EMBEDDER_MODEL == "ollama":
+        if not OLLAMA_MODEL:
+            raise ValueError("ollama_model must be specified in config when using 'ollama' embedder")
+        embedder = embedder_class(model=OLLAMA_MODEL, base_url=OLLAMA_BASE_URL)
+    else:
+        embedder = embedder_class()
+
+    print(f"Fitting {EMBEDDER_MODEL} embedder on {len(documents)} documents...")
+    embedder.fit(documents)
+
+    # Save embedder for use by MCP server
+    embedder.save(EMBEDDER_PATH)
+    print(f"Saved embedder to {EMBEDDER_PATH}")
 
     # Clear existing documents to prevent duplicates
     with conn.cursor() as cur:
@@ -76,7 +91,7 @@ def main():
     # Insert documents with embeddings
     print("Ingesting documents...")
     for file_path, content in file_paths:
-        embedding = vectorizer.transform([content[:8000]]).toarray()[0].tolist()
+        embedding = embedder.embed(content[:8000])
 
         with conn.cursor() as cur:
             cur.execute(

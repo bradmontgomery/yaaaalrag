@@ -3,9 +3,8 @@ Comprehensive test suite for server.py with 100% coverage.
 Tests all functions, branches, error paths, and edge cases.
 """
 
-from unittest.mock import MagicMock, Mock, mock_open, patch
+from unittest.mock import MagicMock, Mock, patch
 
-import numpy as np
 import pytest
 
 # Import the module under test
@@ -22,7 +21,8 @@ class TestModuleInitialization:
         # This tests the module-level code execution
         assert server.DB_CONN is not None
         assert server.SERVER_NAME is not None
-        assert server.VECTORIZER_PATH is not None
+        assert server.EMBEDDER_MODEL is not None
+        assert server.EMBEDDER_PATH is not None
         assert server.LOG_FILE is not None
 
 
@@ -30,66 +30,64 @@ class TestGetEmbedding:
     """Test the get_embedding function with all branches."""
 
     def setup_method(self):
-        """Reset global vectorizer before each test."""
-        server.vectorizer = None
+        """Reset global embedder before each test."""
+        server.embedder = None
 
-    @patch("builtins.open", new_callable=mock_open, read_data=b"pickled_data")
-    @patch("yaaaalrag.server.pickle.load")
+    @patch("yaaaalrag.server.load_embedder")
     @patch("yaaaalrag.server.logger")
-    def test_get_embedding_loads_vectorizer_first_time(self, mock_logger, mock_pickle, mock_file):
-        """Test vectorizer loading on first call."""
-        mock_vectorizer = Mock()
-        mock_vectorizer.transform.return_value.toarray.return_value = np.array([[0.1, 0.2, 0.3]])
-        mock_pickle.return_value = mock_vectorizer
+    def test_get_embedding_loads_embedder_first_time(self, mock_logger, mock_load):
+        """Test embedder loading on first call."""
+        mock_embedder = Mock()
+        mock_embedder.embed.return_value = [0.1, 0.2, 0.3]
+        mock_load.return_value = mock_embedder
 
         result = server.get_embedding("test text")
 
         assert result == [0.1, 0.2, 0.3]
-        mock_pickle.assert_called_once()
-        mock_logger.info.assert_called_with("Vectorizer loaded successfully")
-        assert server.vectorizer is mock_vectorizer
+        mock_load.assert_called_once_with(server.EMBEDDER_MODEL, server.EMBEDDER_PATH)
+        mock_logger.info.assert_called_with("Embedder (tfidf) loaded successfully")
+        assert server.embedder is mock_embedder
 
-    def test_get_embedding_reuses_loaded_vectorizer(self):
-        """Test that vectorizer is reused on subsequent calls."""
-        mock_vectorizer = Mock()
-        mock_vectorizer.transform.return_value.toarray.return_value = np.array([[0.4, 0.5]])
-        server.vectorizer = mock_vectorizer
+    def test_get_embedding_reuses_loaded_embedder(self):
+        """Test that embedder is reused on subsequent calls."""
+        mock_embedder = Mock()
+        mock_embedder.embed.return_value = [0.4, 0.5]
+        server.embedder = mock_embedder
 
         result = server.get_embedding("test text")
 
         assert result == [0.4, 0.5]
-        mock_vectorizer.transform.assert_called_once_with(["test text"])
+        mock_embedder.embed.assert_called_once_with("test text")
 
-    @patch("builtins.open", side_effect=FileNotFoundError("File not found"))
+    @patch("yaaaalrag.server.load_embedder", side_effect=FileNotFoundError("File not found"))
     @patch("yaaaalrag.server.logger")
-    def test_get_embedding_file_not_found_error(self, mock_logger, mock_file):
-        """Test error handling when vectorizer file doesn't exist."""
+    def test_get_embedding_file_not_found_error(self, mock_logger, mock_load):
+        """Test error handling when embedder file doesn't exist."""
         with pytest.raises(FileNotFoundError):
             server.get_embedding("test text")
 
         mock_logger.error.assert_called_once()
-        assert "Failed to load vectorizer" in mock_logger.error.call_args[0][0]
+        assert "Failed to load embedder" in mock_logger.error.call_args[0][0]
 
-    @patch("builtins.open", new_callable=mock_open, read_data=b"invalid_data")
-    @patch("yaaaalrag.server.pickle.load", side_effect=Exception("Pickle error"))
+    @patch("yaaaalrag.server.load_embedder", side_effect=Exception("Load error"))
     @patch("yaaaalrag.server.logger")
-    def test_get_embedding_pickle_load_error(self, mock_logger, mock_pickle, mock_file):
-        """Test error handling when pickle loading fails."""
-        with pytest.raises(Exception, match="Pickle error"):
+    def test_get_embedding_load_error(self, mock_logger, mock_load):
+        """Test error handling when embedder loading fails."""
+        with pytest.raises(Exception, match="Load error"):
             server.get_embedding("test text")
 
         mock_logger.error.assert_called_once()
 
     def test_get_embedding_with_empty_text(self):
         """Test get_embedding with empty string."""
-        mock_vectorizer = Mock()
-        mock_vectorizer.transform.return_value.toarray.return_value = np.array([[0.0]])
-        server.vectorizer = mock_vectorizer
+        mock_embedder = Mock()
+        mock_embedder.embed.return_value = [0.0]
+        server.embedder = mock_embedder
 
         result = server.get_embedding("")
 
         assert result == [0.0]
-        mock_vectorizer.transform.assert_called_once_with([""])
+        mock_embedder.embed.assert_called_once_with("")
 
 
 class TestListTools:

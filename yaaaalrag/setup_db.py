@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
+import configparser
 import shutil
 from pathlib import Path
 
 import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 from rich import print
+
+from yaaaalrag.embeddings import get_embedder
 
 
 def main():
@@ -23,6 +26,23 @@ def main():
             print(f"[yellow]Please edit {config_file} with your settings[/yellow]")
         else:
             print("[red]Warning: config.ini.example not found[/red]")
+
+    # Read configuration to determine embedding dimension
+    config = configparser.ConfigParser()
+    config.read(config_file)
+
+    embedder_model = config.get("embedding", "model", fallback="tfidf")
+    print(f"[bold]Setting up database for embedder: {embedder_model}[/bold]")
+
+    # Get embedder dimension
+    try:
+        embedder_class = get_embedder(embedder_model)
+        embedder = embedder_class()
+        embedding_dim = embedder.dimension
+        print(f"[green]Embedding dimension: {embedding_dim}[/green]")
+    except ValueError as e:
+        print(f"[red]Error: {e}[/red]")
+        return
 
     print("[bold]Setting up notes_rag database...[/bold]")
 
@@ -57,14 +77,14 @@ def main():
         cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
         print("[green]Created vector extension[/green]")
 
-        # Create documents table
+        # Create documents table with dynamic vector dimension
         cur.execute(
-            """
+            f"""
             CREATE TABLE IF NOT EXISTS documents (
                 id SERIAL PRIMARY KEY,
                 file_path TEXT NOT NULL,
                 content TEXT NOT NULL,
-                embedding vector(384),
+                embedding vector({embedding_dim}),
                 metadata JSONB,
                 created_at TIMESTAMP DEFAULT NOW()
             )

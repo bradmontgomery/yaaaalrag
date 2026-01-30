@@ -2,13 +2,14 @@
 import asyncio
 import configparser
 import logging
-import pickle
 from pathlib import Path
 
 import mcp.server.stdio
 import psycopg2
 from mcp.server import Server
 from mcp.types import CallToolResult, TextContent, Tool
+
+from yaaaalrag.embeddings import load_embedder
 
 logger = logging.getLogger(__name__)
 
@@ -21,13 +22,15 @@ if config_path.exists():
     config.read(config_path)
     DB_CONN = config.get("database", "connection")
     SERVER_NAME = config.get("mcp", "server_name")
-    VECTORIZER_PATH = Path.home() / ".yaaaalrag" / config.get("embedding", "vectorizer_path")
+    EMBEDDER_MODEL = config.get("embedding", "model", fallback="tfidf")
+    EMBEDDER_PATH = Path.home() / ".yaaaalrag" / config.get("embedding", "vectorizer_path")
     LOG_FILE = config.get("logging", "log_file")
 else:
     # Default values for testing
     DB_CONN = "dbname=notes_rag"
     SERVER_NAME = "notes-rag"
-    VECTORIZER_PATH = Path.home() / ".yaaaalrag" / "vectorizer.pkl"
+    EMBEDDER_MODEL = "tfidf"
+    EMBEDDER_PATH = Path.home() / ".yaaaalrag" / "vectorizer.pkl"
     LOG_FILE = "/tmp/yaaaalrag.log"
 
 
@@ -40,25 +43,36 @@ logging.basicConfig(
 logger.debug(f"Loading configuration from: {config_path}")
 logger.info(f"Starting MCP RAG server: {SERVER_NAME}")
 logger.info(f"Database connection: {DB_CONN}")
-logger.info(f"Vectorizer path: {VECTORIZER_PATH}")
+logger.info(f"Embedder model: {EMBEDDER_MODEL}")
+logger.info(f"Embedder path: {EMBEDDER_PATH}")
 
 app = Server(SERVER_NAME)
 
 
-vectorizer = None
+embedder = None
 
 
-def get_embedding(text):
-    global vectorizer  # noqa: PLW0603
-    if vectorizer is None:
+def get_embedding(text: str) -> list[float]:
+    """Get embedding for text using configured embedder.
+
+    Args:
+        text: Text to embed
+
+    Returns:
+        List of floats representing the embedding
+
+    Raises:
+        RuntimeError: If embedder fails to load or embed
+    """
+    global embedder  # noqa: PLW0603
+    if embedder is None:
         try:
-            with open(VECTORIZER_PATH, "rb") as f:
-                vectorizer = pickle.load(f)
-            logger.info("Vectorizer loaded successfully")
+            embedder = load_embedder(EMBEDDER_MODEL, EMBEDDER_PATH)
+            logger.info(f"Embedder ({EMBEDDER_MODEL}) loaded successfully")
         except Exception as e:
-            logger.error(f"Failed to load vectorizer: {e}")
+            logger.error(f"Failed to load embedder: {e}")
             raise
-    return vectorizer.transform([text]).toarray()[0].tolist()
+    return embedder.embed(text)
 
 
 @app.list_tools()
