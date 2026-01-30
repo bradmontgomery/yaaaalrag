@@ -1,7 +1,6 @@
 """Configuration management for YAAAALRAG."""
 
 import configparser
-import os
 from pathlib import Path
 from typing import Any
 

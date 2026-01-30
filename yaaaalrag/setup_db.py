@@ -22,7 +22,7 @@ def main():
         current_mode = os.stat(CONFIG_DIR).st_mode & 0o777
         if current_mode != 0o700:
             os.chmod(CONFIG_DIR, 0o700)
-            print(f"[yellow]Updated config directory permissions to 700[/yellow]")
+            print("[yellow]Updated config directory permissions to 700[/yellow]")
 
     # Copy config.ini.example if config.ini doesn't exist
     if not CONFIG_FILE.exists():
@@ -117,6 +117,7 @@ def main():
                 id SERIAL PRIMARY KEY,
                 file_path TEXT NOT NULL,
                 content TEXT NOT NULL,
+                content_hash TEXT,
                 embedding vector({embedding_dim}),
                 metadata JSONB,
                 created_at TIMESTAMP DEFAULT NOW()
@@ -124,6 +125,9 @@ def main():
         """
         )
         print("[green]Created documents table[/green]")
+
+        # Ensure content_hash column exists (for existing tables)
+        cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS content_hash TEXT")
 
         # Create index
         cur.execute(
