@@ -38,10 +38,14 @@ Local RAG server implementing the Model Context Protocol (MCP) for semantic sear
 
 ### Ingestion (`ingest_notes.py`)
 - Scans configured directories for `.md` files
-- Loads embedder model from config (default: `tfidf`)
-- Fits embedder on corpus, saves to `~/.yaaaalrag/vectorizer.pkl`
-- Generates embeddings for all documents
-- Truncates and re-inserts all documents (full refresh)
+- Loads embedder model from config (default: `tfidf`, optional: `ollama`)
+- **Incremental Ingestion**:
+  - Calculates SHA-256 hash of file content
+  - Compares with stored hash in database
+  - Only processes changed/new files; deletes removed files
+- Fits embedder on corpus (for TF-IDF), saves to `~/.yaaaalrag/vectorizer.pkl`
+- Generates embeddings for changed documents
+- Updates database with new content, hash, and embedding
 
 ### MCP Server (`server.py`)
 - Exposes `search_notes` tool via MCP protocol
@@ -67,7 +71,7 @@ Local RAG server implementing the Model Context Protocol (MCP) for semantic sear
 | Protocol-based interface | Type-safe, testable embedder implementations |
 | TF-IDF default | Offline operation, no model downloads |
 | Dynamic dimensions | Adapter schema to embedder capabilities |
-| Full re-ingestion | Simplicity over incremental updates |
+| Incremental ingestion | Performance for large note collections |
 | Stdio MCP transport | Standard MCP client compatibility |
 | Lazy embedder loading | Server startup time independent of model size |
 
