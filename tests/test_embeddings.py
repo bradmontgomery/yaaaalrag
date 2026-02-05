@@ -334,7 +334,7 @@ class TestOllamaEmbedder:
         """Test that fit determines embedding dimension."""
         # Mock response with 768-dimensional embedding
         mock_response = MagicMock()
-        mock_response.json.return_value = {"embeddings": [[0.1] * 768]}
+        mock_response.json.return_value = {"embedding": [0.1] * 768}
         mock_post.return_value = mock_response
 
         embedder = OllamaEmbedder(model="embeddinggemma:latest")
@@ -349,7 +349,7 @@ class TestOllamaEmbedder:
         # Mock response with embedding
         mock_response = MagicMock()
         embedding = [0.1, 0.2, 0.3, 0.4]
-        mock_response.json.return_value = {"embeddings": [embedding]}
+        mock_response.json.return_value = {"embedding": embedding}
         mock_post.return_value = mock_response
 
         embedder = OllamaEmbedder(model="embeddinggemma:latest")
@@ -383,7 +383,7 @@ class TestOllamaEmbedder:
             # Mock response
             mock_response = MagicMock()
             embedding = [0.1] * 768
-            mock_response.json.return_value = {"embeddings": [embedding]}
+            mock_response.json.return_value = {"embedding": embedding}
             mock_post.return_value = mock_response
 
             # Create and fit embedder
@@ -416,7 +416,7 @@ class TestOllamaEmbedder:
             # Mock response
             mock_response = MagicMock()
             embedding = [0.1] * 768
-            mock_response.json.return_value = {"embeddings": [embedding]}
+            mock_response.json.return_value = {"embedding": embedding}
             mock_post.return_value = mock_response
 
             embedder = OllamaEmbedder(model="embeddinggemma:latest")
@@ -471,7 +471,7 @@ class TestOllamaEmbedder:
         """Test that multiple calls produce same embedding."""
         mock_response = MagicMock()
         embedding = [0.1, 0.2, 0.3]
-        mock_response.json.return_value = {"embeddings": [embedding]}
+        mock_response.json.return_value = {"embedding": embedding}
         mock_post.return_value = mock_response
 
         embedder = OllamaEmbedder(model="embeddinggemma:latest")
@@ -493,7 +493,7 @@ class TestOllamaEmbedder:
             text = payload.get("input", "")
             # Generate a deterministic but different embedding based on text length
             embedding = [float(len(text))] * 4
-            response.json.return_value = {"embeddings": [embedding]}
+            response.json.return_value = {"embedding": embedding}
             response.raise_for_status = MagicMock()
             return response
 
@@ -533,7 +533,7 @@ class TestLoadEmbedderFactoryWithOllama:
             # Create and save Ollama embedder
             mock_response = MagicMock()
             embedding = [0.1] * 768
-            mock_response.json.return_value = {"embeddings": [embedding]}
+            mock_response.json.return_value = {"embedding": embedding}
             mock_post.return_value = mock_response
 
             embedder = OllamaEmbedder(model="embeddinggemma:latest")
@@ -560,7 +560,7 @@ class TestEmbedderIntegrationWithOllama:
             # Mock response
             mock_response = MagicMock()
             embedding = [0.1] * 768
-            mock_response.json.return_value = {"embeddings": [embedding]}
+            mock_response.json.return_value = {"embedding": embedding}
             mock_post.return_value = mock_response
 
             # Create and fit embedder

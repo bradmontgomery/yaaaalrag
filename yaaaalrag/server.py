@@ -102,7 +102,7 @@ async def list_tools():
 async def search_notes(name: str, arguments: dict) -> CallToolResult | None:
     logger.info(f"call_tool invoked: {name} with args: {arguments}")
     if name == "search_notes":
-        query = arguments["query"]  # noqa: RUF100
+        query = arguments["query"]
         limit = arguments.get("limit", 5)
 
         logger.info(f"Searching for: {query} (limit: {limit})")

@@ -15,11 +15,11 @@ class Embedder(Protocol):
         """Dimension of the embedding vectors."""
         ...
 
-    def fit(self, documents: list[str]) -> None:
+    def fit(self, documents) -> None:
         """Fit the embedder on a corpus of documents.
 
         Args:
-            documents: List of text documents to fit on
+            documents: Iterable of text documents to fit on
         """
         ...
 

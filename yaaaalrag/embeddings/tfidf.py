@@ -22,11 +22,11 @@ class TfidfEmbedder:
         """Dimension of the embedding vectors."""
         return self._dimension
 
-    def fit(self, documents: list[str]) -> None:
+    def fit(self, documents) -> None:
         """Fit the TF-IDF vectorizer on a corpus.
 
         Args:
-            documents: List of text documents to fit on
+            documents: Iterable of text documents to fit on (list, generator, etc.)
         """
         self._vectorizer = TfidfVectorizer(max_features=self._dimension, stop_words="english")
         self._vectorizer.fit(documents)

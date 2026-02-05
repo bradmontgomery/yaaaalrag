@@ -38,7 +38,7 @@ class OllamaEmbedder:
             raise RuntimeError("Dimension not determined. Call fit() first to determine embedding dimension.")
         return self._dimension
 
-    def fit(self, documents: list[str]) -> None:
+    def fit(self, documents) -> None:
         """Fit the embedder by determining the embedding dimension.
 
         For Ollama embedders, 'fitting' means calling embed() on a sample document
@@ -46,10 +46,10 @@ class OllamaEmbedder:
         by the Ollama model itself.
 
         Args:
-            documents: List of text documents (only first one is used to determine dimension)
+            documents: Iterable of text documents (only first one is used to determine dimension)
 
         Raises:
-            ValueError: If documents list is empty
+            ValueError: If documents iterable is empty
             Exception: If Ollama API call fails
         """
         if not documents:
@@ -104,7 +104,7 @@ class OllamaEmbedder:
             response = requests.post(url, json=payload, timeout=timeout)
             response.raise_for_status()
             data = response.json()
-            embedding = data["embeddings"][0]
+            embedding = data["embedding"]
             return embedding
         except requests.exceptions.ConnectionError as e:
             raise requests.RequestException(
@@ -116,9 +116,9 @@ class OllamaEmbedder:
                 f"Ollama request timed out. The model {self._model} may not be available."
             ) from e
         except json.JSONDecodeError as e:
-            raise json.JSONDecodeError("Invalid JSON response from Ollama", str(e), 0) from e
+            raise json.JSONDecodeError("Invalid JSON response from Ollama", "", 0) from e
         except KeyError as e:
-            raise KeyError("Unexpected Ollama response format - missing 'embeddings' field") from e
+            raise KeyError("Unexpected Ollama response format - missing 'embedding' field") from e
 
     def save(self, path: Path) -> None:
         """Save the embedder configuration to disk.

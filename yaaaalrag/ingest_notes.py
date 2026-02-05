@@ -25,7 +25,7 @@ def update_repos():
             print(f"[dim]Skipping non-git directory: {directory}[/dim]")
             continue
         try:
-            result = subprocess.run(["git", "pull"], cwd=path, capture_output=True, text=True)
+            result = subprocess.run(["git", "pull"], cwd=path, capture_output=True, text=True, timeout=30)
             if result.returncode == 0:
                 print(f"[green]Updated: {directory}[/green]\n  {result.stdout.strip()}")
             else:
@@ -126,8 +126,10 @@ def main():
     if model_name == "tfidf":
         # TF-IDF must see ALL documents to build the vocabulary correctly.
         # We cannot just fit on new documents.
+        # Note: TfidfVectorizer accepts iterables, so we pass the generator directly
+        # to avoid loading all documents into memory at once.
         print("[dim]TF-IDF requires reading all documents to fit vectorizer...[/dim]")
-        embedder.fit(list(content_generator(config.ingestion_directories)))
+        embedder.fit(content_generator(config.ingestion_directories))
     else:
         # Ollama only needs one document to determine dimensions
         gen = content_generator(config.ingestion_directories)
@@ -147,6 +149,7 @@ def main():
 
     current_files = set()
     files_to_embed = []
+    failed_files = []
 
     # Identify new or modified files
     for file_path, content, content_hash in document_generator(config.ingestion_directories):
@@ -209,6 +212,7 @@ def main():
                 embedding = embedder.embed(truncated_content)
             except Exception as e:
                 print(f"[red]Failed to embed {file_path}: {e}[/red]")
+                failed_files.append((file_path, str(e)))
                 continue
 
             batch.append((file_path, content, content_hash, embedding, json.dumps({"size": len(content)})))
@@ -238,6 +242,13 @@ def main():
             print(f"Ingested {count} documents total.")
 
     conn.close()
+
+    # Report any failures
+    if failed_files:
+        print(f"\n[yellow]Warning: {len(failed_files)} documents failed to embed:[/yellow]")
+        for file_path, error in failed_files:
+            print(f"  [dim]{file_path}: {error}[/dim]")
+
     print("Done!")
 
 
