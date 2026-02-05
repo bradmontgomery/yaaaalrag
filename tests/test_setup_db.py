@@ -3,15 +3,9 @@ Comprehensive test suite for setup_db.py.
 Tests database initialization, schema creation, and configuration setup.
 """
 
-import os
-import tempfile
-from pathlib import Path
-from unittest.mock import MagicMock, Mock, call, patch
-
-import pytest
+from unittest.mock import MagicMock, patch
 
 from yaaaalrag import setup_db
-from yaaaalrag.embeddings.tfidf import TfidfEmbedder
 
 
 class TestConfigDirectorySetup:
@@ -22,11 +16,10 @@ class TestConfigDirectorySetup:
     def test_create_config_dir_if_not_exists(self, mock_chmod, mock_config_dir):
         """Test that config directory is created if it doesn't exist."""
         mock_config_dir.exists.return_value = False
-        mock_path_obj = MagicMock()
         mock_config_dir.__truediv__ = MagicMock(return_value=MagicMock())
 
         with (
-            patch("pathlib.Path.mkdir") as mock_mkdir,
+            patch("pathlib.Path.mkdir"),
             patch("yaaaalrag.setup_db.CONFIG_FILE") as mock_file,
             patch("builtins.open", create=True),
         ):
@@ -82,7 +75,7 @@ class TestConfigFileSetup:
         mock_file.exists.return_value = False
 
         with (
-            patch("pathlib.Path") as mock_path,
+            patch("pathlib.Path"),
             patch("psycopg2.connect") as mock_connect,
             patch("yaaaalrag.setup_db.get_embedder") as mock_get_embedder,
             patch("configparser.ConfigParser") as mock_config,

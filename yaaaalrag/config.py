@@ -2,10 +2,10 @@
 
 import configparser
 from pathlib import Path
-from typing import Any
+from typing import overload
 
 # Default configuration values
-DEFAULT_CONFIG = {
+DEFAULT_CONFIG: dict[str, dict[str, str]] = {
     "database": {
         "connection": "dbname=notes_rag user=postgres",
     },
@@ -55,7 +55,13 @@ class Config:
             pass
         self._config.read(self.config_path)
 
-    def get(self, section: str, key: str, fallback: Any = None) -> str:
+    @overload
+    def get(self, section: str, key: str, fallback: str) -> str: ...
+
+    @overload
+    def get(self, section: str, key: str, fallback: None = None) -> str | None: ...
+
+    def get(self, section: str, key: str, fallback: str | None = None) -> str | None:
         """Get a configuration value.
 
         Args:
@@ -64,7 +70,7 @@ class Config:
             fallback: Fallback value if key not found
 
         Returns:
-            Configuration value
+            Configuration value or fallback
         """
         try:
             return self._config.get(section, key, fallback=fallback)

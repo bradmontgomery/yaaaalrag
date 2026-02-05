@@ -71,6 +71,11 @@ def main():
             embedding_dim = embedder.dimension
 
         print(f"[green]Embedding dimension: {embedding_dim}[/green]")
+
+        # Validate embedding_dim to prevent SQL injection
+        if not isinstance(embedding_dim, int) or embedding_dim <= 0 or embedding_dim > 10000:
+            print(f"[red]Error: Invalid embedding dimension: {embedding_dim}[/red]")
+            return
     except ValueError as e:
         print(f"[red]Error: {e}[/red]")
         return

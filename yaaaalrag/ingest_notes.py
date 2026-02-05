@@ -80,12 +80,16 @@ def content_generator(directories: list[str]) -> Iterator[str]:
 
 
 def get_existing_hashes(conn) -> dict[str, str]:
-    """Retrieve existing file_path: content_hash mapping from the database."""
+    """Retrieve existing file_path: content_hash mapping from the database.
+
+    Note: Rows with NULL content_hash are excluded as they can't be compared
+    with computed hashes.
+    """
     with conn.cursor() as cur:
         # We need to handle the case where content_hash column might not exist yet or is NULL
         # But setup_db.py should have added it.
         try:
-            cur.execute("SELECT file_path, content_hash FROM documents")
+            cur.execute("SELECT file_path, content_hash FROM documents WHERE content_hash IS NOT NULL")
             results = cur.fetchall()
             return {row[0]: row[1] for row in results}
         except Exception as e:

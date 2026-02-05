@@ -1,8 +1,7 @@
-import json
 from unittest.mock import MagicMock, patch
 
-import psycopg2
 import pytest
+
 from yaaaalrag import ingest_notes
 
 

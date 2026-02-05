@@ -52,11 +52,14 @@ class OllamaEmbedder:
             ValueError: If documents iterable is empty
             Exception: If Ollama API call fails
         """
-        if not documents:
+        # Obtain the first document from the iterable to determine dimension
+        doc_iter = iter(documents)
+        try:
+            first_document = next(doc_iter)
+        except StopIteration:
             raise ValueError("At least one document is required to fit the embedder")
 
-        # Use the first document to determine dimension
-        sample_embedding = self._call_ollama_embed(documents[0])
+        sample_embedding = self._call_ollama_embed(first_document)
         self._dimension = len(sample_embedding)
         self._fitted = True
         logger.info(f"Ollama embedder fitted. Embedding dimension: {self._dimension}")
@@ -95,7 +98,15 @@ class OllamaEmbedder:
         # Import config to get timeout setting (avoid circular import at top level)
         from yaaaalrag.config import config
 
-        timeout = int(config.get("embedding", "ollama_timeout", 30))
+        raw_timeout = config.get("embedding", "ollama_timeout", "30")
+        try:
+            timeout = int(raw_timeout)
+        except (TypeError, ValueError):
+            logger.warning(
+                "Invalid 'ollama_timeout' value %r in configuration; falling back to default 30 seconds",
+                raw_timeout,
+            )
+            timeout = 30
 
         url = f"{self._base_url}/api/embed"
         payload = {"model": self._model, "input": text}
@@ -106,6 +117,10 @@ class OllamaEmbedder:
             data = response.json()
             embedding = data["embedding"]
             return embedding
+        except requests.exceptions.HTTPError as e:
+            raise requests.RequestException(
+                f"HTTP error from Ollama server: {e.response.status_code} {e.response.reason}"
+            ) from e
         except requests.exceptions.ConnectionError as e:
             raise requests.RequestException(
                 f"Failed to connect to Ollama server at {self._base_url}. "
