@@ -47,6 +47,13 @@ sudo apt-get install postgresql-16-pgvector
    - `database.connection`: Your PostgreSQL connection string
    - `ingestion.directories`: Paths to your markdown notes/wikis
 
+   **Optional Ollama Configuration:**
+   To use Ollama for embeddings, update these settings in the `[embedding]` section:
+   - `model = ollama`
+   - `ollama_model = nomic-embed-text` (or any other embedding model)
+   - `ollama_base_url = http://127.0.0.1:11434`
+   - `ollama_timeout = 30` (timeout in seconds)
+
 4. **Ingest your notes:**
    ```bash
    uv run ingest-notes
@@ -85,12 +92,18 @@ Example MCP client configuration (for Claude Desktop):
 
 ### Notes on embedding
 
-Uses TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings via `scikit-learn`. This is
-keyword-based rather than semantic (unlike transformer models), but it's fast, reliable, and works entirely
-offline without downloading models.
+Uses TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings via `scikit-learn` by default. This is keyword-based rather than semantic, but it's fast, reliable, and works entirely offline.
 
-Creates 384-dimensional vectors and saves the fitted vectorizer to `vectorizer.pkl` for consistent embeddings
-between ingestion and search.
+You can also configure it to use **Ollama** for semantic embeddings using local LLMs.
+
+### Incremental Ingestion
+
+The ingestion process uses content hashing (SHA-256) to track changes. Subsequent runs of `ingest-notes` will only process:
+- New files
+- Modified files
+- Deleted files
+
+Unchanged files are skipped, making re-ingestion significantly faster.
 
 ## Project Structure
 
