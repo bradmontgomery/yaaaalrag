@@ -17,6 +17,18 @@ directories =
     /path/to/your/notes
     /path/to/your/wiki
 
+# File extensions to index (comma-separated, default: .md, .txt)
+# Supported: .md, .txt, .html, .htm, .pdf, .docx, .xlsx, .pptx, .odt, .ods, .odp
+# Some formats require optional dependencies. Install with:
+#   pip install yaaaalrag[html]        # .html, .htm
+#   pip install yaaaalrag[pdf]         # .pdf
+#   pip install yaaaalrag[docx]        # .docx
+#   pip install yaaaalrag[xlsx]        # .xlsx
+#   pip install yaaaalrag[pptx]        # .pptx
+#   pip install yaaaalrag[odf]         # .odt, .ods, .odp
+#   pip install yaaaalrag[all-formats] # all of the above
+extensions = .md, .txt
+
 [mcp]
 server_name = notes-rag
 

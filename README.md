@@ -4,8 +4,8 @@
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-A completely offline RAG (Retrieval-Augmented Generation) system that provides semantic search over your markdown
-notes through the Model Context Protocol (MCP).
+A completely offline RAG (Retrieval-Augmented Generation) system that provides semantic search over your
+documents through the Model Context Protocol (MCP).
 
 ## Prerequisites
 
@@ -45,7 +45,32 @@ sudo apt-get install postgresql-16-pgvector
 
    Key settings to update:
    - `database.connection`: Your PostgreSQL connection string
-   - `ingestion.directories`: Paths to your markdown notes/wikis
+   - `ingestion.directories`: Paths to your document directories
+   - `ingestion.extensions`: File extensions to index (default: `.md, .txt`)
+
+   **Supported File Formats:**
+
+   Markdown (`.md`) and plain text (`.txt`) are supported out of the box.
+   Additional formats require optional dependencies:
+
+   ```bash
+   # Individual format groups
+   pip install yaaaalrag[html]         # .html, .htm
+   pip install yaaaalrag[pdf]          # .pdf
+   pip install yaaaalrag[docx]         # .docx
+   pip install yaaaalrag[xlsx]         # .xlsx
+   pip install yaaaalrag[pptx]         # .pptx
+   pip install yaaaalrag[odf]          # .odt, .ods, .odp
+
+   # Or install all format support at once
+   pip install yaaaalrag[all-formats]
+   ```
+
+   Then add the extensions to your config:
+   ```ini
+   [ingestion]
+   extensions = .md, .txt, .pdf, .docx, .html
+   ```
 
    **Optional Ollama Configuration:**
    To use Ollama for embeddings, update these settings in the `[embedding]` section:
@@ -68,7 +93,7 @@ sudo apt-get install postgresql-16-pgvector
 ## Usage
 
 Once running, the MCP server provides a `search_notes` tool that performs semantic search across your ingested
-markdown files. Configure your MCP client to connect to this server.
+documents. Configure your MCP client to connect to this server.
 
 Example MCP client configuration (for Claude Desktop):
 ```json
@@ -85,7 +110,8 @@ Example MCP client configuration (for Claude Desktop):
 
 ## How it works
 
-- Markdown files are embedded using TF-IDF and stored in PostgreSQL with pgvector
+- Documents are extracted to plain text, embedded using TF-IDF, and stored in PostgreSQL with pgvector
+- Supports multiple file formats: Markdown, plain text, HTML, PDF, MS Office, and OpenDocument
 - The MCP server provides a `search_notes` tool for semantic search
 - Only relevant snippets are loaded into context, not entire files
 - Everything runs completely offline - no external API calls
@@ -108,8 +134,9 @@ Unchanged files are skipped, making re-ingestion significantly faster.
 ## Project Structure
 
 - `yaaaalrag/setup_db.py` - Database initialization
-- `yaaaalrag/ingest_notes.py` - Note ingestion and embedding
+- `yaaaalrag/ingest_notes.py` - Document ingestion and embedding
 - `yaaaalrag/server.py` - MCP server implementation
+- `yaaaalrag/extractors/` - Pluggable text extraction for multiple file formats
 - `config.ini.example` - Configuration template
 - `~/.yaaaalrag/config.ini` - User configuration (created by setup-db)
 - `~/.yaaaalrag/vectorizer.pkl` - TF-IDF vectorizer (created by ingest-notes)
@@ -126,7 +153,7 @@ Unchanged files are skipped, making re-ingestion significantly faster.
 
 **No search results:**
 - Verify notes were ingested: `psql notes_rag -c "SELECT COUNT(*) FROM documents;"`
-- Check that paths in `config.ini` are correct and contain .md files
+- Check that paths in `config.ini` are correct and contain supported files
 
 ## Potential future improvements
 

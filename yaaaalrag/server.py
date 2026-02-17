@@ -81,7 +81,7 @@ async def list_tools():
     return [
         Tool(
             name="search_notes",
-            description="Semantic search across markdown notes using RAG",
+            description="Semantic search across ingested documents using RAG",
             inputSchema={
                 "type": "object",
                 "properties": {

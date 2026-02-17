@@ -1,15 +1,16 @@
 # Architecture
 
-Local RAG server implementing the Model Context Protocol (MCP) for semantic search over markdown notes.
+Local RAG server implementing the Model Context Protocol (MCP) for semantic search over documents.
 
 ## System Overview
 
 ```
 ┌─────────────────┐     ┌──────────────────┐     ┌─────────────────────┐
-│  Markdown Files │────▶│  Ingestion CLI   │────▶│  PostgreSQL/pgvector│
-└─────────────────┘     │  (Pluggable      │     │  (documents table)  │
-                        │   embedder)      │     │  (dynamic dimension)│
-                        └──────────────────┘     └──────────┬──────────┘
+│    Documents     │────▶│  Ingestion CLI   │────▶│  PostgreSQL/pgvector│
+│  (md, txt, pdf,  │     │  (Pluggable      │     │  (documents table)  │
+│  html, docx, etc)│     │   embedder &     │     │  (dynamic dimension)│
+│                  │     │   extractors)    │     │                     │
+└─────────────────┘     └──────────────────┘     └──────────┬──────────┘
                                                             │
                         ┌──────────────────┐                │
                         │   MCP Server     │◀───────────────┘
@@ -24,6 +25,13 @@ Local RAG server implementing the Model Context Protocol (MCP) for semantic sear
 
 ## Components
 
+### Extractors Layer (`yaaaalrag/extractors/`)
+- **Protocol-based design** - `Extractor` protocol defines common interface
+- **Built-in extractors** - TextExtractor (md, txt), HtmlExtractor, PdfExtractor, Office & ODF extractors
+- **Registry pattern** - `get_extractor()` maps file extensions to extractor instances
+- **Optional dependencies** - Format-specific libraries installed as extras (e.g., `pip install yaaaalrag[pdf]`)
+- **Graceful degradation** - Missing optional deps raise `ExtractionError` with install instructions
+
 ### Embeddings Layer (`yaaaalrag/embeddings/`)
 - **Protocol-based design** - `Embedder` protocol defines common interface
 - **TfidfEmbedder** - TF-IDF implementation (scikit-learn based)
@@ -37,7 +45,8 @@ Local RAG server implementing the Model Context Protocol (MCP) for semantic sear
   - IVFFlat index for cosine similarity search
 
 ### Ingestion (`ingest_notes.py`)
-- Scans configured directories for `.md` files
+- Scans configured directories for files matching configured extensions
+- Uses extractors to convert documents to plain text
 - Loads embedder model from config (default: `tfidf`, optional: `ollama`)
 - **Incremental Ingestion**:
   - Calculates SHA-256 hash of file content
@@ -57,6 +66,7 @@ Local RAG server implementing the Model Context Protocol (MCP) for semantic sear
 - Database connection, ingestion directories, logging
 - **Embedder model** - Selectable embedding implementation (e.g., `model = tfidf`)
 - **Vectorizer path** - Location to save/load fitted embedder
+- **File extensions** - Configurable list of file types to ingest
 
 ## Data Flow
 
@@ -68,11 +78,13 @@ Local RAG server implementing the Model Context Protocol (MCP) for semantic sear
 | Decision | Rationale |
 |----------|-----------|
 | Pluggable embedders | Enable alternative models without refactoring core logic |
-| Protocol-based interface | Type-safe, testable embedder implementations |
+| Pluggable extractors | Support new file formats without modifying ingestion logic |
+| Protocol-based interface | Type-safe, testable embedder and extractor implementations |
 | TF-IDF default | Offline operation, no model downloads |
 | Dynamic dimensions | Adapter schema to embedder capabilities |
 | Incremental ingestion | Performance for large note collections |
 | Stdio MCP transport | Standard MCP client compatibility |
+| Optional dependencies | Keep base install lightweight; format support as extras |
 | Lazy embedder loading | Server startup time independent of model size |
 
 ## Extension Guide
@@ -121,21 +133,63 @@ Local RAG server implementing the Model Context Protocol (MCP) for semantic sear
    model = new_model
    ```
 
+### Adding a New File Format Extractor
+
+1. **Implement the Extractor protocol** in `yaaaalrag/extractors/new_format.py`:
+   ```python
+   class NewFormatExtractor:
+       @property
+       def supported_extensions(self) -> list[str]:
+           return [".xyz"]
+
+       def extract(self, file_path: Path) -> str:
+           """Extract plain text from file."""
+           ...
+   ```
+
+2. **Add to the extractor classes list** in `yaaaalrag/extractors/__init__.py`:
+   ```python
+   _EXTRACTOR_CLASSES = [
+       ...,
+       NewFormatExtractor,  # Add here
+   ]
+   ```
+
+3. **Add tests** in `tests/test_extractors.py` following existing patterns
+
+4. **If the format requires external dependencies**, add them as an optional group in `pyproject.toml`:
+   ```toml
+   [project.optional-dependencies]
+   xyz = ["xyz-parser"]
+   ```
+
 ## Project Structure
 
 ```
 yaaaalrag/
+├── extractors/              # Pluggable text extraction layer
+│   ├── __init__.py         # Registry and convenience functions
+│   ├── base.py             # Extractor protocol
+│   ├── text.py             # Plain text / Markdown extractor
+│   ├── html.py             # HTML extractor (beautifulsoup4)
+│   ├── pdf.py              # PDF extractor (pdfplumber)
+│   ├── office.py           # MS Office extractors (python-docx, openpyxl, python-pptx)
+│   └── odf.py              # OpenDocument extractors (odfpy)
 ├── embeddings/              # Pluggable embeddings layer
 │   ├── __init__.py         # Factory functions
 │   ├── base.py             # Embedder protocol
 │   └── tfidf.py            # TF-IDF implementation
-├── ingest_notes.py         # Note ingestion CLI
+├── config.py               # Configuration management
+├── ingest_notes.py         # Document ingestion CLI
 ├── server.py               # MCP server
 └── setup_db.py             # Database initialization
 
 tests/
+├── test_extractors.py      # Extractor tests
 ├── test_embeddings.py      # Embeddings abstraction tests
+├── test_ingest.py          # Ingestion tests
 ├── test_server.py          # Server tests
+├── test_setup_db.py        # Database setup tests
 └── test_json_parsing_errors.py
 
 ~/.yaaaalrag/
