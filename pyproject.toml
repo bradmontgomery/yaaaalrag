@@ -14,11 +14,31 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+html = ["beautifulsoup4"]
+pdf = ["pdfplumber"]
+docx = ["python-docx"]
+xlsx = ["openpyxl"]
+pptx = ["python-pptx"]
+odf = ["odfpy"]
+all-formats = [
+    "beautifulsoup4",
+    "pdfplumber",
+    "python-docx",
+    "openpyxl",
+    "python-pptx",
+    "odfpy",
+]
 dev = [
     "ruff",
     "pytest",
     "pytest-asyncio",
     "pytest-cov",
+    "beautifulsoup4",
+    "pdfplumber",
+    "python-docx",
+    "openpyxl",
+    "python-pptx",
+    "odfpy",
 ]
 
 [project.scripts]

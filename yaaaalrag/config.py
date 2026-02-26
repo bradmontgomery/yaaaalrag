@@ -18,6 +18,7 @@ DEFAULT_CONFIG: dict[str, dict[str, str]] = {
     },
     "ingestion": {
         "directories": "",
+        "extensions": ".md, .txt",
     },
     "mcp": {
         "server_name": "notes-rag",
@@ -122,6 +123,25 @@ class Config:
     def ingestion_directories(self) -> list[str]:
         """Get list of directories to ingest."""
         return self.get_list("ingestion", "directories")
+
+    @property
+    def ingestion_extensions(self) -> list[str]:
+        """Get list of file extensions to ingest.
+
+        Returns extensions as a list of lowercase strings with leading dots
+        (e.g., ['.md', '.txt', '.pdf']).
+        """
+        raw = self.get("ingestion", "extensions", DEFAULT_CONFIG["ingestion"]["extensions"])
+        if not raw:
+            return [".md", ".txt"]
+        extensions = []
+        for ext in raw.replace(",", " ").split():
+            ext = ext.strip().lower()
+            if ext and not ext.startswith("."):
+                ext = f".{ext}"
+            if ext:
+                extensions.append(ext)
+        return extensions
 
     @property
     def log_file(self) -> Path:

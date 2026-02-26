@@ -11,6 +11,7 @@ from rich import print
 
 from yaaaalrag.config import config
 from yaaaalrag.embeddings import get_embedder
+from yaaaalrag.extractors import ExtractionError, extract_text, get_extractor
 
 
 def update_repos():
@@ -39,43 +40,61 @@ def compute_file_hash(content: str) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
-def document_generator(directories: list[str]) -> Iterator[tuple[Path, str, str]]:
-    """Yields (file_path, content, content_hash) tuples for all markdown files in directories.
+def document_generator(
+    directories: list[str],
+    extensions: list[str] | None = None,
+) -> Iterator[tuple[Path, str, str]]:
+    """Yields (file_path, content, content_hash) tuples for all supported files in directories.
+
+    Files are discovered based on the configured extensions and extracted
+    using the appropriate extractor for each file type.
 
     Args:
         directories: List of directory paths to search
+        extensions: List of file extensions to search for (e.g., ['.md', '.txt']).
+            If None, uses the configured extensions from config.
 
     Yields:
-        Tuple of (Path object, file content string, content hash string)
+        Tuple of (Path object, extracted text content string, content hash string)
     """
+    if extensions is None:
+        extensions = config.ingestion_extensions
+
     for directory in directories:
-        for md_file in Path(directory).rglob("*.md"):
-            try:
-                # Skip hidden files
-                if md_file.name.startswith("."):
-                    continue
+        dir_path = Path(directory)
+        for ext in extensions:
+            # Validate that we have an extractor for this extension
+            extractor = get_extractor(ext)
+            if extractor is None:
+                print(f"[yellow]No extractor available for '{ext}', skipping[/yellow]")
+                continue
 
-                with open(md_file, "r", encoding="utf-8") as f:
-                    content = f.read()
+            for file_path in dir_path.rglob(f"*{ext}"):
+                try:
+                    # Skip hidden files
+                    if file_path.name.startswith("."):
+                        continue
 
-                content_hash = compute_file_hash(content)
-                yield md_file, content, content_hash
-            except UnicodeDecodeError:
-                print(f"[yellow]Skipping {md_file}: Encoding error[/yellow]")
-            except PermissionError:
-                print(f"[red]Skipping {md_file}: Permission denied[/red]")
-            except Exception as e:
-                print(f"[red]Error reading {md_file}: {e}[/red]")
+                    content = extract_text(file_path)
+                    content_hash = compute_file_hash(content)
+                    yield file_path, content, content_hash
+                except ExtractionError as e:
+                    print(f"[yellow]Skipping {file_path}: {e.reason}[/yellow]")
+                except Exception as e:
+                    print(f"[red]Error reading {file_path}: {e}[/red]")
 
 
-def content_generator(directories: list[str]) -> Iterator[str]:
+def content_generator(
+    directories: list[str],
+    extensions: list[str] | None = None,
+) -> Iterator[str]:
     """Yields just the content, truncated to MAX_CONTENT_LENGTH.
 
     Useful for fitting the embedder without loading everything into memory.
     """
     from yaaaalrag.config import MAX_CONTENT_LENGTH
 
-    for _, content, _ in document_generator(directories):
+    for _, content, _ in document_generator(directories, extensions):
         yield content[:MAX_CONTENT_LENGTH]
 
 
@@ -110,6 +129,8 @@ def main():
     existing_hashes = get_existing_hashes(conn)
     print(f"Found {len(existing_hashes)} existing documents in DB.")
 
+    extensions = config.ingestion_extensions
+    print(f"Configured extensions: {', '.join(extensions)}")
     print(f"Collecting documents from:\n{chr(10).join(config.ingestion_directories)}")
 
     # Get embedder and fit on all documents
@@ -133,10 +154,10 @@ def main():
         # Note: TfidfVectorizer accepts iterables, so we pass the generator directly
         # to avoid loading all documents into memory at once.
         print("[dim]TF-IDF requires reading all documents to fit vectorizer...[/dim]")
-        embedder.fit(content_generator(config.ingestion_directories))
+        embedder.fit(content_generator(config.ingestion_directories, extensions))
     else:
         # Ollama only needs one document to determine dimensions
-        gen = content_generator(config.ingestion_directories)
+        gen = content_generator(config.ingestion_directories, extensions)
         try:
             first_doc = next(gen)
             embedder.fit([first_doc])
@@ -156,7 +177,7 @@ def main():
     failed_files = []
 
     # Identify new or modified files
-    for file_path, content, content_hash in document_generator(config.ingestion_directories):
+    for file_path, content, content_hash in document_generator(config.ingestion_directories, extensions):
         str_path = str(file_path)
         current_files.add(str_path)
 
@@ -219,7 +240,10 @@ def main():
                 failed_files.append((file_path, str(e)))
                 continue
 
-            batch.append((file_path, content, content_hash, embedding, json.dumps({"size": len(content)})))
+            # Determine file type from the path
+            file_ext = Path(file_path).suffix.lower()
+            metadata = json.dumps({"size": len(content), "file_type": file_ext})
+            batch.append((file_path, content, content_hash, embedding, metadata))
 
             if len(batch) >= BATCH_SIZE:
                 with conn.cursor() as cur:

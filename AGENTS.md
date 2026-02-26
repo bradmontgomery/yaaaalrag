@@ -4,7 +4,7 @@ This document provides context and guidelines for AI agents working on the YAAAA
 
 ## Project Overview
 
-YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system that provides semantic search over markdown notes through the Model Context Protocol (MCP). It uses PostgreSQL with pgvector for storage and TF-IDF embeddings for search.
+YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system that provides semantic search over documents through the Model Context Protocol (MCP). It uses PostgreSQL with pgvector for storage and TF-IDF embeddings for search. It supports multiple file formats via pluggable extractors.
 
 ## Architecture
 
@@ -17,8 +17,9 @@ YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system th
 ## Key Components
 
 1. `yaaaalrag/setup_db.py` - Database initialization and configuration setup
-2. `yaaaalrag/ingest_notes.py` - Note ingestion and embedding generation
+2. `yaaaalrag/ingest_notes.py` - Document ingestion and embedding generation
 3. `yaaaalrag/server.py` - MCP server providing `search_notes` tool
+4. `yaaaalrag/extractors/` - Pluggable text extraction for multiple file formats
 
 ## Development Standards
 
@@ -81,7 +82,8 @@ YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system th
 Key settings in `~/.yaaaalrag/config.ini`:
 
 - `database.connection` - PostgreSQL connection string
-- `ingestion.directories` - Paths to markdown notes (comma-separated)
+- `ingestion.directories` - Paths to document directories (comma-separated)
+- `ingestion.extensions` - File extensions to index (comma-separated, default: `.md, .txt`)
 
 ## Potential Improvements
 
@@ -99,6 +101,15 @@ Core:
 - scikit-learn (TF-IDF embeddings)
 - mcp (Model Context Protocol)
 - rich (CLI output)
+- requests (HTTP client)
+
+Optional (format-specific extractors):
+- beautifulsoup4 (HTML extraction)
+- pdfplumber (PDF extraction)
+- python-docx (DOCX extraction)
+- openpyxl (XLSX extraction)
+- python-pptx (PPTX extraction)
+- odfpy (OpenDocument extraction)
 
 Dev:
 - ruff (linting/formatting)
@@ -111,9 +122,18 @@ Dev:
 yaaaalrag/
 ├── yaaaalrag/          # Main package
 │   ├── __init__.py
+│   ├── config.py       # Configuration management
 │   ├── setup_db.py     # Database setup
-│   ├── ingest_notes.py # Note ingestion
-│   └── server.py       # MCP server
+│   ├── ingest_notes.py # Document ingestion
+│   ├── server.py       # MCP server
+│   └── extractors/     # Pluggable text extraction
+│       ├── __init__.py # Registry and convenience functions
+│       ├── base.py     # Extractor protocol
+│       ├── text.py     # Plain text / Markdown
+│       ├── html.py     # HTML (beautifulsoup4)
+│       ├── pdf.py      # PDF (pdfplumber)
+│       ├── office.py   # MS Office (python-docx, openpyxl, python-pptx)
+│       └── odf.py      # OpenDocument (odfpy)
 ├── tests/              # Test suite
 ├── config.ini.example  # Configuration template
 ├── pyproject.toml      # Project metadata and dependencies
