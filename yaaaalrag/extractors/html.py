@@ -57,5 +57,20 @@ class HtmlExtractor:
             return "\n".join(line for line in lines if line)
         except ExtractionError:
             raise
+        except UnicodeDecodeError as e:
+            raise ExtractionError(
+                file_path,
+                "Failed to decode HTML file with UTF-8 encoding",
+            ) from e
+        except PermissionError as e:
+            raise ExtractionError(
+                file_path,
+                "Permission denied when reading HTML file",
+            ) from e
+        except OSError as e:
+            raise ExtractionError(
+                file_path,
+                "OS error while reading HTML file",
+            ) from e
         except Exception as e:
             raise ExtractionError(file_path, str(e)) from e
