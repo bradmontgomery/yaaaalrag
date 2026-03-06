@@ -108,6 +108,28 @@ Example MCP client configuration (for Claude Desktop):
 }
 ```
 
+## Claude Code Plugin
+
+yaaaalrag is available as a Claude Code plugin. The plugin automatically starts
+the MCP server and includes a skill that teaches Claude when and how to search
+your knowledge base.
+
+**What it provides:** automatic `search_notes` tool availability + an
+intelligent search skill that activates when your questions could benefit from
+local documents.
+
+**What you still need:** PostgreSQL + pgvector, Python 3.13+ with uv, and the
+initial setup steps above (setup-db, config, ingest-notes).
+
+Install from the marketplace:
+
+```
+/plugin marketplace add bradmontgomery/yaaaalrag
+```
+
+See [docs/plugin.md](docs/plugin.md) for full details, local testing
+instructions, and troubleshooting.
+
 ## How it works
 
 - Documents are extracted to plain text, embedded using TF-IDF, and stored in PostgreSQL with pgvector

@@ -283,6 +283,19 @@ uv sync</code></pre>
   }
 }</code></pre>
 
+            <h2>Claude Code Plugin</h2>
+            <p>
+                Install yaaaalrag as a Claude Code plugin for automatic MCP server startup
+                and an intelligent search skill that activates when your questions could benefit
+                from your local documents.
+            </p>
+            <pre><code>/plugin marketplace add bradmontgomery/yaaaalrag</code></pre>
+            <p>
+                The plugin handles MCP server configuration automatically. You still need to
+                complete the prerequisite setup steps above (PostgreSQL, setup-db, config, and ingestion).
+                See <a href="plugin.html" style="color: #667eea;">plugin documentation</a> for full details.
+            </p>
+
             <h2>How It Works</h2>
             <p>
                 YAAAALRAG uses TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings via scikit-learn.

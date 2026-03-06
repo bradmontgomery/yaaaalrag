@@ -146,6 +146,17 @@ yaaaalrag/
 └── vectorizer.pkl      # Fitted TF-IDF vectorizer
 ```
 
+## Claude Code Plugin Structure
+
+This project is packaged as a Claude Code plugin. The plugin files are:
+
+- `.claude-plugin/plugin.json` — Plugin manifest (name, version, description, author). This is what Claude Code reads to identify the plugin.
+- `.mcp.json` — MCP server configuration at the repo root. Uses `${CLAUDE_PLUGIN_ROOT}` so `uv` resolves the project from the plugin's cached install location. Defines the `notes-rag` server entry.
+- `skills/search-notes/SKILL.md` — Skill definition with YAML front matter and Markdown instructions. Teaches Claude when and how to use the `search_notes` tool.
+- `docs/plugin.md` — User-facing plugin documentation (installation, setup, troubleshooting).
+
+When modifying the MCP server or tool interface, remember to update the skill file if the tool name or behavior changes.
+
 ## Notes for AI Agents
 
 - Always check existing tests before modifying code
