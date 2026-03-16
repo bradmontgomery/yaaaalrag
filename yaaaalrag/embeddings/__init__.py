@@ -4,12 +4,14 @@ from pathlib import Path
 
 from yaaaalrag.embeddings.base import Embedder
 from yaaaalrag.embeddings.ollama import OllamaEmbedder
+from yaaaalrag.embeddings.sbert import SBERTEmbedder
 from yaaaalrag.embeddings.tfidf import TfidfEmbedder
 
 # Registry of available embedders
 _EMBEDDER_REGISTRY = {
     "tfidf": TfidfEmbedder,
     "ollama": OllamaEmbedder,
+    "sbert": SBERTEmbedder,
 }
 
 
@@ -49,4 +51,4 @@ def load_embedder(model_name: str, path: Path) -> Embedder:
     return embedder_class.load(path)
 
 
-__all__ = ["Embedder", "OllamaEmbedder", "TfidfEmbedder", "get_embedder", "load_embedder"]
+__all__ = ["Embedder", "OllamaEmbedder", "SBERTEmbedder", "TfidfEmbedder", "get_embedder", "load_embedder"]

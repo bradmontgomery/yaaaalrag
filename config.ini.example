@@ -2,7 +2,7 @@
 connection = dbname=notes_rag user=YOUR_USERNAME
 
 [embedding]
-# Embedding model to use: tfidf (recommended for offline use) or ollama (for local Ollama models)
+# Embedding model to use: tfidf, ollama, or sbert (sentence-transformers)
 model = tfidf
 # Path to save/load the fitted embedder (relative to ~/.yaaaalrag/)
 vectorizer_path = vectorizer.pkl
@@ -11,6 +11,9 @@ vectorizer_path = vectorizer.pkl
 # ollama_model = embeddinggemma:latest
 # ollama_base_url = http://127.0.0.1:11434
 # ollama_timeout = 30
+
+# Sentence-transformers configuration (only needed if model = sbert)
+# sbert_model = all-MiniLM-L6-v2
 
 [ingestion]
 directories =

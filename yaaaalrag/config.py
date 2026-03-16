@@ -15,6 +15,7 @@ DEFAULT_CONFIG: dict[str, dict[str, str]] = {
         "ollama_model": "",
         "ollama_base_url": "http://127.0.0.1:11434",
         "ollama_timeout": "30",
+        "sbert_model": "all-MiniLM-L6-v2",
     },
     "ingestion": {
         "directories": "",
@@ -113,6 +114,11 @@ class Config:
     def ollama_model(self) -> str:
         """Get Ollama model name."""
         return self.get("embedding", "ollama_model", DEFAULT_CONFIG["embedding"]["ollama_model"])
+
+    @property
+    def sbert_model(self) -> str:
+        """Get sentence-transformers model name."""
+        return self.get("embedding", "sbert_model", DEFAULT_CONFIG["embedding"]["sbert_model"])
 
     @property
     def ollama_base_url(self) -> str:

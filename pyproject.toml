@@ -1,6 +1,6 @@
 [project]
 name = "yaaaalrag"
-version = "0.3.0"
+version = "0.4.0"
 description = "A locally running MCP for RAG-like information retreival."
 readme = "README.md"
 requires-python = ">=3.13"
@@ -20,6 +20,7 @@ docx = ["python-docx"]
 xlsx = ["openpyxl"]
 pptx = ["python-pptx"]
 odf = ["odfpy"]
+sbert = ["sentence-transformers"]
 all-formats = [
     "beautifulsoup4",
     "pdfplumber",
@@ -39,6 +40,7 @@ dev = [
     "openpyxl",
     "python-pptx",
     "odfpy",
+    "sentence-transformers",
 ]
 
 [project.scripts]

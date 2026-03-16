@@ -72,7 +72,19 @@ sudo apt-get install postgresql-16-pgvector
    extensions = .md, .txt, .pdf, .docx, .html
    ```
 
-   **Optional Ollama Configuration:**
+   **Optional Embedding Configuration:**
+
+   *Sentence-Transformers (recommended for semantic search):*
+   ```ini
+   [embedding]
+   model = sbert
+   sbert_model = all-MiniLM-L6-v2
+   ```
+   Install with: `pip install yaaaalrag[sbert]`
+
+   The model is downloaded on first run and cached locally. Subsequent runs are fully offline.
+
+   *Ollama:*
    To use Ollama for embeddings, update these settings in the `[embedding]` section:
    - `model = ollama`
    - `ollama_model = nomic-embed-text` (or any other embedding model)
@@ -142,7 +154,7 @@ instructions, and troubleshooting.
 
 Uses TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings via `scikit-learn` by default. This is keyword-based rather than semantic, but it's fast, reliable, and works entirely offline.
 
-You can also configure it to use **Ollama** for semantic embeddings using local LLMs.
+For true semantic search, you can configure **sentence-transformers** (`model = sbert`) which provides high-quality embeddings that run fully offline (after initial model download). Alternatively, use **Ollama** for semantic embeddings using local LLMs.
 
 ### Incremental Ingestion
 
@@ -181,5 +193,4 @@ Unchanged files are skipped, making re-ingestion significantly faster.
 
 - Chunk large documents before embedding
 - Add incremental updates instead of full re-ingestion
-- Use transformer-based embedding models (e.g., sentence-transformers)
 - Add metadata filtering (by date, directory, tags)

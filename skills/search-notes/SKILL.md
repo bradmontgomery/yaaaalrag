@@ -43,8 +43,8 @@ targeted searches.
 ## Limitations
 
 - The default embedding model is TF-IDF (keyword-based). Exact keyword overlap
-  matters more than semantic meaning unless the user has configured Ollama
-  embeddings.
+  matters more than semantic meaning unless the user has configured
+  sentence-transformers (`sbert`) or Ollama embeddings.
 - Only documents that have been ingested (via `uv run ingest-notes`) are
   searchable. Recently created files may not be indexed yet.
 - Results are capped at the requested limit (default 5).
