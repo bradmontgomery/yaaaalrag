@@ -143,6 +143,8 @@ def main():
         if not config.ollama_model:
             raise ValueError("ollama_model must be specified in config when using 'ollama' embedder")
         embedder = embedder_class(model=config.ollama_model, base_url=config.ollama_base_url)
+    elif model_name == "sbert":
+        embedder = embedder_class(model_name=config.sbert_model)
     else:
         embedder = embedder_class()
 
@@ -156,7 +158,7 @@ def main():
         print("[dim]TF-IDF requires reading all documents to fit vectorizer...[/dim]")
         embedder.fit(content_generator(config.ingestion_directories, extensions))
     else:
-        # Ollama only needs one document to determine dimensions
+        # Ollama/SBERT only need one document to determine dimensions
         gen = content_generator(config.ingestion_directories, extensions)
         try:
             first_doc = next(gen)

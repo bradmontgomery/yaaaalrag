@@ -9,7 +9,7 @@ YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system th
 ## Architecture
 
 - **Database**: PostgreSQL 16+ with pgvector extension
-- **Embeddings**: TF-IDF via scikit-learn (384-dimensional vectors)
+- **Embeddings**: TF-IDF via scikit-learn (default), sentence-transformers (sbert), or Ollama
 - **Protocol**: Model Context Protocol (MCP) for LLM integration
 - **Storage**: Vectorizer persisted to `~/.yaaaalrag/vectorizer.pkl`
 - **Configuration**: `~/.yaaaalrag/config.ini`
@@ -50,8 +50,8 @@ YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system th
 
 ## Important Constraints
 
-- **Offline-first**: No external API calls or model downloads
-- **TF-IDF only**: Don't suggest transformer models without discussing trade-offs
+- **Offline-first**: No external API calls required. Sentence-transformers downloads the model on first use, then runs fully offline
+- **Embedding options**: TF-IDF (default, keyword-based), sbert (semantic, offline after first download), Ollama (semantic, requires running server)
 - **PostgreSQL required**: pgvector extension must be available
 - **Python 3.13+**: Required for modern type hints and features
 

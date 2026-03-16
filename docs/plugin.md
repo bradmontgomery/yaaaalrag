@@ -81,4 +81,5 @@ claude --plugin-dir .
 
 - Check that your documents are ingested: `psql notes_rag -c "SELECT COUNT(*) FROM documents;"`
 - Re-run `uv run ingest-notes` if you've added new files.
-- Try different search keywords — TF-IDF is keyword-based by default.
+- Try different search keywords — TF-IDF is keyword-based by default. Consider
+  configuring `sbert` or `ollama` embeddings for semantic search.
