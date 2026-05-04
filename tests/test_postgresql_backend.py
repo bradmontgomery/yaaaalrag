@@ -4,7 +4,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from yaaaalrag.backends.postgresql import PostgreSQLBackend
+# Skip all tests in this module if psycopg2 is not installed
+psycopg2 = pytest.importorskip("psycopg2")
+
+from yaaaalrag.backends.postgresql import PostgreSQLBackend  # noqa: E402
 
 
 @pytest.fixture

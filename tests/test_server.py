@@ -7,8 +7,14 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
+# Skip tests that use psycopg2 mocking when psycopg2 is not installed
+pytestmark = pytest.mark.skipif(
+    not pytest.importorskip("psycopg2", reason="requires psycopg2"),
+    reason="requires psycopg2",
+)
+
 # Import the module under test
-import yaaaalrag.server as server
+import yaaaalrag.server as server  # noqa: E402
 
 
 class TestModuleInitialization:

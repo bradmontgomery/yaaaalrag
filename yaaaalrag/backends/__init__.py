@@ -19,15 +19,23 @@ def get_backend(backend_type: str, config: "Config") -> "VectorDatabase":
 
     Raises:
         ValueError: If backend_type is not registered
+        ImportError: If required backend dependencies are not installed
     """
-    # Import backends here to avoid circular imports
-    from yaaaalrag.backends.postgresql import PostgreSQLBackend
+    # Import backends here to avoid circular imports and dependency issues
     from yaaaalrag.backends.sqlite import SQLiteBackend
 
     _BACKEND_REGISTRY = {
         "sqlite": SQLiteBackend,
-        "postgresql": PostgreSQLBackend,
     }
+
+    # Try to import PostgreSQL backend (requires psycopg2)
+    try:
+        from yaaaalrag.backends.postgresql import PostgreSQLBackend
+
+        _BACKEND_REGISTRY["postgresql"] = PostgreSQLBackend
+    except ImportError:
+        # PostgreSQL backend not available (psycopg2 not installed)
+        pass
 
     if backend_type not in _BACKEND_REGISTRY:
         available = ", ".join(_BACKEND_REGISTRY.keys())

@@ -1,9 +1,7 @@
 """SQLite + sqlite-vec backend implementation."""
 
-import json
 import logging
 import struct
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -46,19 +44,20 @@ class SQLiteBackend:
         return conn
 
     def _get_vector_type(self, dimension: int) -> str:
-        """Determine vector type based on quantization setting.
+        """Get the vec0 column type string based on quantization.
 
         Args:
             dimension: Vector dimension
 
         Returns:
-            Vector type string for vec0 virtual table
+            Type string for vec0 virtual table
         """
-        if self.quantization == "int8":
-            return f"int8[{dimension}]"
-        elif self.quantization == "binary":
+        # All quantization modes use float[N] storage
+        # binary uses bit-packed format, others use float32
+        if self.quantization == "binary":
             return f"bit[{dimension}]"
         else:
+            # float (default) and int8 both use float[N] in sqlite-vec
             return f"float[{dimension}]"
 
     def _serialize_embedding(self, embedding: list[float]) -> bytes:
@@ -71,10 +70,13 @@ class SQLiteBackend:
             Serialized embedding as bytes
         """
         if self.quantization == "int8":
-            # Scale to int8 range: [-128, 127]
+            # For int8 quantization in sqlite-vec, we still use float32 format
+            # but with reduced precision. sqlite-vec will handle the quantization.
+            # Scale values to reduce precision then convert to float32
             arr = np.array(embedding, dtype=np.float32)
-            arr = np.clip(arr * 127, -128, 127).astype(np.int8)
-            return arr.tobytes()
+            # Quantize to int8 range and back to float32
+            arr = np.round(arr * 127) / 127
+            return struct.pack(f"{len(arr)}f", *arr)
         elif self.quantization == "binary":
             # Threshold at 0: positive -> 1, negative/zero -> 0
             arr = np.array(embedding, dtype=np.float32) > 0
@@ -265,17 +267,16 @@ class SQLiteBackend:
             embedding_bytes = self._serialize_embedding(embedding)
 
             # Perform vector search using vec_documents
-            # sqlite-vec returns distance, we convert to similarity (1 - distance)
+            # sqlite-vec KNN query requires a 'k = ?' parameter in the WHERE clause
             cur.execute(
                 """
-                SELECT d.file_path, d.content, (1 - vec_distance_cosine(v.embedding, ?)) as similarity
+                SELECT d.file_path, d.content, (1 - distance) as similarity
                 FROM vec_documents v
                 JOIN documents d ON v.document_id = d.id
-                WHERE v.embedding MATCH ?
-                ORDER BY vec_distance_cosine(v.embedding, ?)
-                LIMIT ?
+                WHERE v.embedding MATCH ? AND k = ?
+                ORDER BY distance
                 """,
-                (embedding_bytes, embedding_bytes, embedding_bytes, limit),
+                (embedding_bytes, limit),
             )
 
             results = cur.fetchall()

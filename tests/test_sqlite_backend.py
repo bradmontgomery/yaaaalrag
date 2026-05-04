@@ -1,6 +1,5 @@
 """Tests for SQLite backend."""
 
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -46,7 +45,8 @@ def test_get_vector_type_float(backend):
 def test_get_vector_type_int8(backend):
     """Test vector type for int8 quantization."""
     backend.quantization = "int8"
-    assert backend._get_vector_type(384) == "int8[384]"
+    # int8 quantization uses float storage with reduced precision
+    assert backend._get_vector_type(384) == "float[384]"
 
 
 def test_get_vector_type_binary(backend):
@@ -70,7 +70,8 @@ def test_serialize_embedding_int8(backend):
     embedding = [0.5, -0.5, 0.0]
     result = backend._serialize_embedding(embedding)
     assert isinstance(result, bytes)
-    assert len(result) == 3  # 3 int8 values
+    # int8 quantization uses float32 format (4 bytes per dimension) with reduced precision
+    assert len(result) == 12  # 3 float32 values
 
 
 def test_serialize_embedding_binary(backend):

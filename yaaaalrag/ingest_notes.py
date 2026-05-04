@@ -124,7 +124,7 @@ def main():
     print(f"[bold]Using {backend_type.upper()} backend[/bold]")
     backend = get_backend(backend_type, config)
 
-    print(f"Connecting to database...")
+    print("Connecting to database...")
     conn = backend.connect()
 
     # Fetch existing hashes to identify changes
