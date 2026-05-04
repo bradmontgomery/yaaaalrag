@@ -5,10 +5,9 @@ import subprocess
 from pathlib import Path
 from typing import Iterator
 
-import psycopg2
-import psycopg2.extras
 from rich import print
 
+from yaaaalrag.backends import get_backend
 from yaaaalrag.config import config
 from yaaaalrag.embeddings import get_embedder
 from yaaaalrag.extractors import ExtractionError, extract_text, get_extractor
@@ -98,23 +97,20 @@ def content_generator(
         yield content[:MAX_CONTENT_LENGTH]
 
 
-def get_existing_hashes(conn) -> dict[str, str]:
+def get_existing_hashes(backend, conn) -> dict[str, str]:
     """Retrieve existing file_path: content_hash mapping from the database.
+
+    Args:
+        backend: Database backend instance
+        conn: Database connection
+
+    Returns:
+        Dictionary mapping file paths to content hashes
 
     Note: Rows with NULL content_hash are excluded as they can't be compared
     with computed hashes.
     """
-    with conn.cursor() as cur:
-        # We need to handle the case where content_hash column might not exist yet or is NULL
-        # But setup_db.py should have added it.
-        try:
-            cur.execute("SELECT file_path, content_hash FROM documents WHERE content_hash IS NOT NULL")
-            results = cur.fetchall()
-            return {row[0]: row[1] for row in results}
-        except Exception as e:
-            print(f"[yellow]Could not fetch existing hashes (first run?): {e}[/yellow]")
-            conn.rollback()
-            return {}
+    return backend.get_existing_hashes(conn)
 
 
 def main():
@@ -122,11 +118,17 @@ def main():
     from yaaaalrag.config import MAX_CONTENT_LENGTH
 
     update_repos()
-    print(f"Connecting to {config.db_connection}")
-    conn = psycopg2.connect(config.db_connection)
+
+    # Get backend
+    backend_type = config.backend_type
+    print(f"[bold]Using {backend_type.upper()} backend[/bold]")
+    backend = get_backend(backend_type, config)
+
+    print(f"Connecting to database...")
+    conn = backend.connect()
 
     # Fetch existing hashes to identify changes
-    existing_hashes = get_existing_hashes(conn)
+    existing_hashes = get_existing_hashes(backend, conn)
     print(f"Found {len(existing_hashes)} existing documents in DB.")
 
     extensions = config.ingestion_extensions
@@ -196,7 +198,7 @@ def main():
 
     if not files_to_embed and not files_to_delete:
         print("[green]No changes detected. Database is up to date.[/green]")
-        conn.close()
+        backend.close(conn)
         return
 
     print(f"Summary: {len(files_to_embed)} to upsert, {len(files_to_delete)} to delete.")
@@ -204,25 +206,14 @@ def main():
     # Process Deletions
     if files_to_delete:
         print(f"Deleting {len(files_to_delete)} stale documents...")
-        with conn.cursor() as cur:
-            # Delete in batches to be safe, though DELETE WHERE IN (...) is usually fine for moderate sizes
-            files_list = list(files_to_delete)
-            # Create a tuple string for SQL IN clause
-            cur.execute("DELETE FROM documents WHERE file_path = ANY(%s)", (files_list,))
-        conn.commit()
+        backend.delete_documents(conn, list(files_to_delete))
 
     # Process Upserts (Insert or Update)
-    # Since we can't easily do ON CONFLICT UPDATE with pgvector embedding easily without some boilerplate,
-    # and we already know which files are modified, we can just DELETE them if they exist and INSERT new.
-    # Or rely on the fact that we might have just deleted them? No, we didn't delete modified ones above.
-
-    # Let's delete modified files first to ensure clean insertion
+    # Delete modified files first to ensure clean insertion
     modified_files = [f[0] for f in files_to_embed if f[0] in existing_hashes]
     if modified_files:
         print(f"Cleaning up {len(modified_files)} modified documents before re-insertion...")
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM documents WHERE file_path = ANY(%s)", (modified_files,))
-        conn.commit()
+        backend.delete_documents(conn, modified_files)
 
     # Embed and Insert
     if files_to_embed:
@@ -248,30 +239,18 @@ def main():
             batch.append((file_path, content, content_hash, embedding, metadata))
 
             if len(batch) >= BATCH_SIZE:
-                with conn.cursor() as cur:
-                    psycopg2.extras.execute_values(
-                        cur,
-                        "INSERT INTO documents (file_path, content, content_hash, embedding, metadata) VALUES %s",
-                        batch,
-                    )
-                conn.commit()
+                backend.insert_documents(conn, batch)
                 count += len(batch)
                 print(f"Ingested {count} documents...")
                 batch = []
 
         # Insert remaining documents
         if batch:
-            with conn.cursor() as cur:
-                psycopg2.extras.execute_values(
-                    cur,
-                    "INSERT INTO documents (file_path, content, content_hash, embedding, metadata) VALUES %s",
-                    batch,
-                )
-            conn.commit()
+            backend.insert_documents(conn, batch)
             count += len(batch)
             print(f"Ingested {count} documents total.")
 
-    conn.close()
+    backend.close(conn)
 
     # Report any failures
     if failed_files:

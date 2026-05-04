@@ -9,15 +9,11 @@ documents through the Model Context Protocol (MCP).
 
 ## Prerequisites
 
-- PostgreSQL 16+ with pgvector extension
 - Python 3.13+
 - uv (Python package manager)
+- **Optional:** PostgreSQL 16+ with pgvector extension (if using PostgreSQL backend)
 
-Install pgvector:
-
-```bash
-sudo apt-get install postgresql-16-pgvector
-```
+By default, YAAAALRAG uses SQLite with no external dependencies required.
 
 ## Setup
 
@@ -36,17 +32,41 @@ sudo apt-get install postgresql-16-pgvector
    This will:
    - Create `~/.yaaaalrag/` directory
    - Copy `config.ini.example` to `~/.yaaaalrag/config.ini`
-   - Create the PostgreSQL database and tables
+   - Create the SQLite database (default) or PostgreSQL database
 
 3. **Configure the application:**
    ```bash
    # Edit ~/.yaaaalrag/config.ini with your settings
    ```
 
+   The default configuration uses SQLite with no additional setup needed.
+
    Key settings to update:
-   - `database.connection`: Your PostgreSQL connection string
    - `ingestion.directories`: Paths to your document directories
    - `ingestion.extensions`: File extensions to index (default: `.md, .txt`)
+
+   **Using PostgreSQL (optional):**
+
+   If you prefer PostgreSQL:
+
+   1. Install PostgreSQL 16+ and pgvector extension:
+      ```bash
+      sudo apt-get install postgresql-16-pgvector
+      ```
+
+   2. Install PostgreSQL Python driver:
+      ```bash
+      pip install yaaaalrag[postgresql]
+      # or with uv:
+      uv pip install yaaaalrag[postgresql]
+      ```
+
+   3. Update your config (`~/.yaaaalrag/config.ini`):
+      ```ini
+      [database]
+      backend = postgresql
+      connection = dbname=notes_rag user=YOUR_USERNAME
+      ```
 
    **Supported File Formats:**
 
@@ -130,8 +150,9 @@ your knowledge base.
 intelligent search skill that activates when your questions could benefit from
 local documents.
 
-**What you still need:** PostgreSQL + pgvector, Python 3.13+ with uv, and the
-initial setup steps above (setup-db, config, ingest-notes).
+**What you still need:** Python 3.13+ with uv, and the
+initial setup steps above (setup-db, config, ingest-notes). PostgreSQL is optional
+(SQLite is used by default).
 
 Install from the marketplace:
 
@@ -142,9 +163,40 @@ Install from the marketplace:
 See [docs/plugin.md](docs/plugin.md) for full details, local testing
 instructions, and troubleshooting.
 
+## Choosing a Backend
+
+YAAAALRAG supports two vector database backends:
+
+### SQLite (Default)
+- **Pros:** Zero setup, single file database, portable, fully offline
+- **Cons:** Single writer at a time (fine for personal use)
+- **Best for:** Personal knowledge bases, testing, simple deployments
+- **Storage:** Supports vector quantization for reduced disk usage
+
+### PostgreSQL
+- **Pros:** Multi-user support, advanced features, production-ready
+- **Cons:** Requires PostgreSQL server installation and pgvector extension
+- **Best for:** Multi-user environments, production deployments, existing PostgreSQL infrastructure
+
+### Vector Quantization (SQLite only)
+
+Reduce storage by quantizing vectors in SQLite:
+
+```ini
+[database]
+vector_quantization = int8  # or 'binary'
+```
+
+- `none` (default): Full precision float32 (~4 bytes per dimension)
+- `int8`: 8-bit quantization (~1 byte per dimension, <1% quality loss)
+- `binary`: 1-bit quantization (~0.125 bytes per dimension, significant quality loss)
+
+**Note:** Change quantization before first ingestion, or re-ingest all documents after changing.
+
 ## How it works
 
-- Documents are extracted to plain text, embedded using TF-IDF, and stored in PostgreSQL with pgvector
+- Documents are extracted to plain text and embedded using TF-IDF (default), sentence-transformers, or Ollama
+- Stored in SQLite with sqlite-vec (default) or PostgreSQL with pgvector
 - Supports multiple file formats: Markdown, plain text, HTML, PDF, MS Office, and OpenDocument
 - The MCP server provides a `search_notes` tool for semantic search
 - Only relevant snippets are loaded into context, not entire files
@@ -167,6 +219,7 @@ Unchanged files are skipped, making re-ingestion significantly faster.
 
 ## Project Structure
 
+- `yaaaalrag/backends/` - Database backend abstraction (SQLite, PostgreSQL)
 - `yaaaalrag/setup_db.py` - Database initialization
 - `yaaaalrag/ingest_notes.py` - Document ingestion and embedding
 - `yaaaalrag/server.py` - MCP server implementation
@@ -174,10 +227,15 @@ Unchanged files are skipped, making re-ingestion significantly faster.
 - `config.ini.example` - Configuration template
 - `~/.yaaaalrag/config.ini` - User configuration (created by setup-db)
 - `~/.yaaaalrag/vectorizer.pkl` - TF-IDF vectorizer (created by ingest-notes)
+- `~/.yaaaalrag/notes.db` - SQLite database (if using SQLite backend)
 
 ## Troubleshooting
 
-**Database connection errors:**
+**SQLite database locked:**
+- Ensure no other process is accessing `~/.yaaaalrag/notes.db`
+- SQLite allows multiple readers but only one writer at a time
+
+**Database connection errors (PostgreSQL):**
 - Verify PostgreSQL is running: `sudo systemctl status postgresql`
 - Check your username in `config.ini` matches your PostgreSQL user
 - Ensure `notes_rag` database exists: `psql -l`
@@ -186,7 +244,9 @@ Unchanged files are skipped, making re-ingestion significantly faster.
 - Run `uv run ingest-notes` to generate the vectorizer
 
 **No search results:**
-- Verify notes were ingested: `psql notes_rag -c "SELECT COUNT(*) FROM documents;"`
+- Verify notes were ingested: Check for files in configured directories
+- SQLite: `sqlite3 ~/.yaaaalrag/notes.db "SELECT COUNT(*) FROM documents;"`
+- PostgreSQL: `psql notes_rag -c "SELECT COUNT(*) FROM documents;"`
 - Check that paths in `config.ini` are correct and contain supported files
 
 ## Potential future improvements

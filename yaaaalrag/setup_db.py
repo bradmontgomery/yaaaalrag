@@ -4,10 +4,9 @@ import os
 import shutil
 from pathlib import Path
 
-import psycopg2
-from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 from rich import print
 
+from yaaaalrag.backends import get_backend
 from yaaaalrag.config import CONFIG_DIR, CONFIG_FILE
 from yaaaalrag.embeddings import get_embedder
 
@@ -40,11 +39,12 @@ def main():
     config = configparser.ConfigParser()
     config.read(CONFIG_FILE)
 
+    backend_type = config.get("database", "backend", fallback="sqlite")
     embedder_model = config.get("embedding", "model", fallback="tfidf")
     ollama_model = config.get("embedding", "ollama_model", fallback="")
     ollama_base_url = config.get("embedding", "ollama_base_url", fallback="http://127.0.0.1:11434")
 
-    print(f"[bold]Setting up database for embedder: {embedder_model}[/bold]")
+    print(f"[bold]Setting up {backend_type.upper()} backend with {embedder_model} embedder[/bold]")
 
     # Get embedder dimension
     try:
@@ -80,77 +80,21 @@ def main():
         print(f"[red]Error: {e}[/red]")
         return
 
-    print("[bold]Setting up notes_rag database...[/bold]")
+    # Setup database using backend abstraction
+    print(f"[bold]Setting up {backend_type} database...[/bold]")
 
-    # Connect to default postgres database to create new database
     try:
-        conn = psycopg2.connect(dbname="postgres")
-        conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
-        cur = conn.cursor()
+        from yaaaalrag.config import Config
 
-        # Check if database exists
-        cur.execute("SELECT 1 FROM pg_database WHERE datname='notes_rag'")
-        exists = cur.fetchone()
-
-        if exists:
-            print("[yellow]Database 'notes_rag' already exists[/yellow]")
-        else:
-            cur.execute("CREATE DATABASE notes_rag")
-            print("[green]Created database 'notes_rag'[/green]")
-
-        cur.close()
-        conn.close()
-    except Exception as e:
-        print(f"[red]Error creating database: {e}[/red]")
-        return
-
-    # Connect to notes_rag database to create extension and table
-    try:
-        conn = psycopg2.connect(dbname="notes_rag")
-        cur = conn.cursor()
-
-        # Create vector extension
-        cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
-        print("[green]Created vector extension[/green]")
-
-        # Create documents table with dynamic vector dimension
-        # Note: If table exists with different dimension, this won't alter it.
-        # Users must drop the table manually if changing dimensions.
-        cur.execute(
-            f"""
-            CREATE TABLE IF NOT EXISTS documents (
-                id SERIAL PRIMARY KEY,
-                file_path TEXT NOT NULL,
-                content TEXT NOT NULL,
-                content_hash TEXT,
-                embedding vector({embedding_dim}),
-                metadata JSONB,
-                created_at TIMESTAMP DEFAULT NOW()
-            )
-        """
-        )
-        print("[green]Created documents table[/green]")
-
-        # Ensure content_hash column exists (for existing tables)
-        cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS content_hash TEXT")
-
-        # Create index
-        cur.execute(
-            """
-            CREATE INDEX IF NOT EXISTS documents_embedding_idx
-            ON documents USING ivfflat (embedding vector_cosine_ops)
-            WITH (lists = 100)
-        """
-        )
-        print("[green]Created vector index[/green]")
-
-        conn.commit()
-        cur.close()
-        conn.close()
-
+        cfg = Config(CONFIG_FILE)
+        backend = get_backend(backend_type, cfg)
+        backend.setup_database(embedding_dim)
         print("[bold green]Database setup complete![/bold green]")
     except Exception as e:
         print(f"[red]Error setting up database: {e}[/red]")
+        import traceback
+
+        traceback.print_exc()
 
 
 if __name__ == "__main__":
