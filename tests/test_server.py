@@ -3,7 +3,7 @@ Comprehensive test suite for server.py with 100% coverage.
 Tests all functions, branches, error paths, and edge cases.
 """
 
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -125,10 +125,12 @@ class TestSearchNotes:
     async def test_search_notes_successful_search_with_results(self, mock_logger, mock_get_embedding, mock_get_backend):
         """Test successful search returning results."""
         mock_get_embedding.return_value = [0.1] * 384
-        mock_backend, mock_conn = self._make_backend_mock([
-            ("/path/file1.md", "Short content", 0.95),
-            ("/path/file2.md", "x" * 600, 0.85),  # Long content to test truncation
-        ])
+        mock_backend, mock_conn = self._make_backend_mock(
+            [
+                ("/path/file1.md", "Short content", 0.95),
+                ("/path/file2.md", "x" * 600, 0.85),  # Long content to test truncation
+            ]
+        )
         mock_get_backend.return_value = mock_backend
 
         result = await server.search_notes("search_notes", {"query": "test query", "limit": 2})
