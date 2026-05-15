@@ -7,6 +7,10 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
+# Skip all tests if torch/sentence-transformers dependencies are not available
+pytest.importorskip("torch")
+pytest.importorskip("sentence_transformers")
+
 from yaaaalrag.embeddings.sbert import SBERTEmbedder
 
 

@@ -1,37 +1,27 @@
 #!/usr/bin/env python3
 import asyncio
-import configparser
 import logging
 from pathlib import Path
 
 import mcp.server.stdio
-import psycopg2
 from mcp.server import Server
 from mcp.types import CallToolResult, TextContent, Tool
 
+from yaaaalrag.backends import get_backend
+from yaaaalrag.config import Config
 from yaaaalrag.embeddings import load_embedder
 
 logger = logging.getLogger(__name__)
 
 # Load configuration
-config = configparser.ConfigParser()
 config_path = Path.home() / ".yaaaalrag" / "config.ini"
+_cfg = Config(config_path)
 
-# Only read config if file exists (allows tests to mock before import)
-if config_path.exists():
-    config.read(config_path)
-    DB_CONN = config.get("database", "connection")
-    SERVER_NAME = config.get("mcp", "server_name")
-    EMBEDDER_MODEL = config.get("embedding", "model", fallback="tfidf")
-    EMBEDDER_PATH = Path.home() / ".yaaaalrag" / config.get("embedding", "vectorizer_path")
-    LOG_FILE = config.get("logging", "log_file")
-else:
-    # Default values for testing
-    DB_CONN = "dbname=notes_rag"
-    SERVER_NAME = "notes-rag"
-    EMBEDDER_MODEL = "tfidf"
-    EMBEDDER_PATH = Path.home() / ".yaaaalrag" / "vectorizer.pkl"
-    LOG_FILE = "/tmp/yaaaalrag.log"
+BACKEND_TYPE = _cfg.backend_type
+SERVER_NAME = _cfg.server_name
+EMBEDDER_MODEL = _cfg.embedder_model
+EMBEDDER_PATH = _cfg.embedder_path
+LOG_FILE = str(_cfg.log_file)
 
 
 # Configure logging
@@ -42,7 +32,7 @@ logging.basicConfig(
 )
 logger.debug(f"Loading configuration from: {config_path}")
 logger.info(f"Starting MCP RAG server: {SERVER_NAME}")
-logger.info(f"Database connection: {DB_CONN}")
+logger.info(f"Backend type: {BACKEND_TYPE}")
 logger.info(f"Embedder model: {EMBEDDER_MODEL}")
 logger.info(f"Embedder path: {EMBEDDER_PATH}")
 
@@ -50,6 +40,16 @@ app = Server(SERVER_NAME)
 
 
 embedder = None
+_backend = None
+
+
+def get_backend_instance():
+    """Lazy-load database backend."""
+    global _backend  # noqa: PLW0603
+    if _backend is None:
+        _backend = get_backend(BACKEND_TYPE, _cfg)
+        logger.info(f"Backend ({BACKEND_TYPE}) loaded successfully")
+    return _backend
 
 
 def get_embedding(text: str) -> list[float]:
@@ -110,18 +110,12 @@ async def search_notes(name: str, arguments: dict) -> CallToolResult | None:
         try:
             embedding = get_embedding(query)
 
-            with psycopg2.connect(DB_CONN) as conn:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        """
-                        SELECT file_path, content, 1 - (embedding <=> %s::vector) as similarity
-                        FROM documents
-                        ORDER BY embedding <=> %s::vector
-                        LIMIT %s
-                        """,
-                        (embedding, embedding, limit),
-                    )
-                    results = cur.fetchall()
+            backend = get_backend_instance()
+            conn = backend.connect()
+            try:
+                results = backend.search(conn, embedding, limit)
+            finally:
+                backend.close(conn)
 
             logger.info(f"Found {len(results)} results")
 

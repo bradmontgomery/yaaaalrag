@@ -7,7 +7,10 @@ from typing import overload
 # Default configuration values
 DEFAULT_CONFIG: dict[str, dict[str, str]] = {
     "database": {
-        "connection": "dbname=notes_rag user=postgres",
+        "backend": "sqlite",
+        "sqlite_path": "notes.db",
+        "vector_quantization": "none",
+        "connection": "",
     },
     "embedding": {
         "model": "tfidf",
@@ -98,6 +101,57 @@ class Config:
     def db_connection(self) -> str:
         """Get database connection string."""
         return self.get("database", "connection", DEFAULT_CONFIG["database"]["connection"])
+
+    @property
+    def backend_type(self) -> str:
+        """Get database backend type with legacy detection.
+
+        Returns:
+            Backend type: 'sqlite' or 'postgresql'
+        """
+        explicit = self.get("database", "backend", None)
+        if explicit:
+            return explicit
+
+        # Legacy config detection for backward compatibility
+        conn = self.get("database", "connection", "")
+        if conn:
+            # If connection string exists without explicit backend, assume PostgreSQL
+            import logging
+
+            logging.warning(
+                "Detected PostgreSQL connection string without explicit backend field. "
+                "Add 'backend = postgresql' to [database] section in config.ini"
+            )
+            return "postgresql"
+
+        return DEFAULT_CONFIG["database"]["backend"]
+
+    @property
+    def sqlite_path(self) -> Path:
+        """Get absolute path to SQLite database file."""
+        rel_path = self.get("database", "sqlite_path", DEFAULT_CONFIG["database"]["sqlite_path"])
+        if Path(rel_path).is_absolute():
+            return Path(rel_path)
+        return CONFIG_DIR / rel_path
+
+    @property
+    def vector_quantization(self) -> str:
+        """Get vector quantization type for SQLite backend.
+
+        Returns:
+            Quantization type: 'none', 'int8', or 'binary'
+        """
+        quant = self.get("database", "vector_quantization", DEFAULT_CONFIG["database"]["vector_quantization"])
+        valid_types = ["none", "int8", "binary"]
+        if quant not in valid_types:
+            import logging
+
+            logging.warning(
+                f"Invalid vector_quantization '{quant}'. Must be one of: {', '.join(valid_types)}. Using 'none'."
+            )
+            return "none"
+        return quant
 
     @property
     def embedder_model(self) -> str:

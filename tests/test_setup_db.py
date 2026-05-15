@@ -5,7 +5,15 @@ Tests database initialization, schema creation, and configuration setup.
 
 from unittest.mock import MagicMock, patch
 
-from yaaaalrag import setup_db
+import pytest
+
+# Skip tests that use psycopg2 mocking when psycopg2 is not installed
+pytestmark = pytest.mark.skipif(
+    not pytest.importorskip("psycopg2", reason="requires psycopg2"),
+    reason="requires psycopg2",
+)
+
+from yaaaalrag import setup_db  # noqa: E402
 
 
 class TestConfigDirectorySetup:

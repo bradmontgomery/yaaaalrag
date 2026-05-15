@@ -4,11 +4,11 @@ This document provides context and guidelines for AI agents working on the YAAAA
 
 ## Project Overview
 
-YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system that provides semantic search over documents through the Model Context Protocol (MCP). It uses PostgreSQL with pgvector for storage and TF-IDF embeddings for search. It supports multiple file formats via pluggable extractors.
+YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system that provides semantic search over documents through the Model Context Protocol (MCP). It supports pluggable database backends (SQLite + sqlite-vec or PostgreSQL + pgvector) and multiple embedding models. It supports multiple file formats via pluggable extractors.
 
 ## Architecture
 
-- **Database**: PostgreSQL 16+ with pgvector extension
+- **Database**: Pluggable backends - SQLite + sqlite-vec (default) or PostgreSQL + pgvector
 - **Embeddings**: TF-IDF via scikit-learn (default), sentence-transformers (sbert), or Ollama
 - **Protocol**: Model Context Protocol (MCP) for LLM integration
 - **Storage**: Vectorizer persisted to `~/.yaaaalrag/vectorizer.pkl`
@@ -16,10 +16,11 @@ YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system th
 
 ## Key Components
 
-1. `yaaaalrag/setup_db.py` - Database initialization and configuration setup
-2. `yaaaalrag/ingest_notes.py` - Document ingestion and embedding generation
-3. `yaaaalrag/server.py` - MCP server providing `search_notes` tool
-4. `yaaaalrag/extractors/` - Pluggable text extraction for multiple file formats
+1. `yaaaalrag/backends/` - Database backend abstraction (SQLite, PostgreSQL)
+2. `yaaaalrag/setup_db.py` - Database initialization and configuration setup
+3. `yaaaalrag/ingest_notes.py` - Document ingestion and embedding generation
+4. `yaaaalrag/server.py` - MCP server providing `search_notes` tool
+5. `yaaaalrag/extractors/` - Pluggable text extraction for multiple file formats
 
 ## Development Standards
 
@@ -52,7 +53,7 @@ YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system th
 
 - **Offline-first**: No external API calls required. Sentence-transformers downloads the model on first use, then runs fully offline
 - **Embedding options**: TF-IDF (default, keyword-based), sbert (semantic, offline after first download), Ollama (semantic, requires running server)
-- **PostgreSQL required**: pgvector extension must be available
+- **Database backends**: SQLite + sqlite-vec (default, no setup) or PostgreSQL 16+ with pgvector extension
 - **Python 3.13+**: Required for modern type hints and features
 
 ## Common Tasks
@@ -81,7 +82,10 @@ YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system th
 
 Key settings in `~/.yaaaalrag/config.ini`:
 
-- `database.connection` - PostgreSQL connection string
+- `database.backend` - Backend type: sqlite or postgresql
+- `database.sqlite_path` - SQLite database path (when using SQLite)
+- `database.vector_quantization` - Vector quantization: none, int8, binary (SQLite only)
+- `database.connection` - PostgreSQL connection string (when using PostgreSQL)
 - `ingestion.directories` - Paths to document directories (comma-separated)
 - `ingestion.extensions` - File extensions to index (comma-separated, default: `.md, .txt`)
 
@@ -97,19 +101,22 @@ When suggesting enhancements, consider:
 ## Dependencies
 
 Core:
-- psycopg2-binary (PostgreSQL adapter)
+- sqlite-vec (SQLite vector extension)
 - scikit-learn (TF-IDF embeddings)
 - mcp (Model Context Protocol)
 - rich (CLI output)
 - requests (HTTP client)
+- numpy (array operations)
 
-Optional (format-specific extractors):
+Optional:
+- psycopg2-binary (PostgreSQL adapter - needed for PostgreSQL backend)
 - beautifulsoup4 (HTML extraction)
 - pdfplumber (PDF extraction)
 - python-docx (DOCX extraction)
 - openpyxl (XLSX extraction)
 - python-pptx (PPTX extraction)
 - odfpy (OpenDocument extraction)
+- sentence-transformers (sbert embeddings)
 
 Dev:
 - ruff (linting/formatting)
@@ -126,6 +133,17 @@ yaaaalrag/
 │   ├── setup_db.py     # Database setup
 │   ├── ingest_notes.py # Document ingestion
 │   ├── server.py       # MCP server
+│   ├── backends/       # Database backend abstraction
+│   │   ├── __init__.py # Registry and factory
+│   │   ├── base.py     # VectorDatabase protocol
+│   │   ├── postgresql.py  # PostgreSQL backend
+│   │   └── sqlite.py   # SQLite backend
+│   ├── embeddings/     # Pluggable embedding models
+│   │   ├── __init__.py # Registry and convenience functions
+│   │   ├── base.py     # Embedder protocol
+│   │   ├── tfidf.py    # TF-IDF embedder
+│   │   ├── sbert.py    # Sentence-transformers
+│   │   └── ollama.py   # Ollama embedder
 │   └── extractors/     # Pluggable text extraction
 │       ├── __init__.py # Registry and convenience functions
 │       ├── base.py     # Extractor protocol
@@ -143,7 +161,8 @@ yaaaalrag/
 
 ~/.yaaaalrag/           # User data directory
 ├── config.ini          # User configuration
-└── vectorizer.pkl      # Fitted TF-IDF vectorizer
+├── vectorizer.pkl      # Fitted TF-IDF vectorizer
+└── notes.db            # SQLite database (if using SQLite)
 ```
 
 ## Claude Code Plugin Structure

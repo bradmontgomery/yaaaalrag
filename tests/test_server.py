@@ -3,23 +3,20 @@ Comprehensive test suite for server.py with 100% coverage.
 Tests all functions, branches, error paths, and edge cases.
 """
 
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 
 # Import the module under test
-import yaaaalrag.server as server
+import yaaaalrag.server as server  # noqa: E402
 
 
 class TestModuleInitialization:
     """Test module-level initialization and configuration loading."""
 
-    @patch("yaaaalrag.server.config")
-    @patch("yaaaalrag.server.logging.basicConfig")
-    def test_module_initialization(self, mock_logging, mock_config):
+    def test_module_initialization(self):
         """Test that module initializes correctly with config values."""
-        # This tests the module-level code execution
-        assert server.DB_CONN is not None
+        assert server.BACKEND_TYPE is not None
         assert server.SERVER_NAME is not None
         assert server.EMBEDDER_MODEL is not None
         assert server.EMBEDDER_PATH is not None
@@ -114,24 +111,27 @@ class TestListTools:
 class TestSearchNotes:
     """Test the search_notes async function with all branches."""
 
+    def _make_backend_mock(self, search_results):
+        mock_backend = Mock()
+        mock_conn = Mock()
+        mock_backend.connect.return_value = mock_conn
+        mock_backend.search.return_value = search_results
+        return mock_backend, mock_conn
+
     @pytest.mark.asyncio
+    @patch("yaaaalrag.server.get_backend_instance")
     @patch("yaaaalrag.server.get_embedding")
-    @patch("yaaaalrag.server.psycopg2.connect")
     @patch("yaaaalrag.server.logger")
-    async def test_search_notes_successful_search_with_results(self, mock_logger, mock_connect, mock_get_embedding):
+    async def test_search_notes_successful_search_with_results(self, mock_logger, mock_get_embedding, mock_get_backend):
         """Test successful search returning results."""
         mock_get_embedding.return_value = [0.1] * 384
-
-        mock_cursor = Mock()
-        mock_cursor.fetchall.return_value = [
-            ("/path/file1.md", "Short content", 0.95),
-            ("/path/file2.md", "x" * 600, 0.85),  # Long content to test truncation
-        ]
-
-        mock_conn = MagicMock()
-        mock_conn.__enter__.return_value = mock_conn
-        mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
+        mock_backend, mock_conn = self._make_backend_mock(
+            [
+                ("/path/file1.md", "Short content", 0.95),
+                ("/path/file2.md", "x" * 600, 0.85),  # Long content to test truncation
+            ]
+        )
+        mock_get_backend.return_value = mock_backend
 
         result = await server.search_notes("search_notes", {"query": "test query", "limit": 2})
 
@@ -143,7 +143,7 @@ class TestSearchNotes:
         assert "0.850" in output_text
         assert "..." in output_text  # Truncation indicator for long content
 
-        mock_cursor.execute.assert_called_once()
+        mock_backend.search.assert_called_once_with(mock_conn, [0.1] * 384, 2)
         mock_logger.info.assert_any_call(
             "call_tool invoked: search_notes with args: {'query': 'test query', 'limit': 2}"
         )
@@ -151,20 +151,14 @@ class TestSearchNotes:
         mock_logger.info.assert_any_call("Found 2 results")
 
     @pytest.mark.asyncio
+    @patch("yaaaalrag.server.get_backend_instance")
     @patch("yaaaalrag.server.get_embedding")
-    @patch("yaaaalrag.server.psycopg2.connect")
     @patch("yaaaalrag.server.logger")
-    async def test_search_notes_no_results(self, mock_logger, mock_connect, mock_get_embedding):
+    async def test_search_notes_no_results(self, mock_logger, mock_get_embedding, mock_get_backend):
         """Test search returning no results."""
         mock_get_embedding.return_value = [0.1] * 384
-
-        mock_cursor = Mock()
-        mock_cursor.fetchall.return_value = []
-
-        mock_conn = MagicMock()
-        mock_conn.__enter__.return_value = mock_conn
-        mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
+        mock_backend, _ = self._make_backend_mock([])
+        mock_get_backend.return_value = mock_backend
 
         result = await server.search_notes("search_notes", {"query": "nonexistent"})
 
@@ -173,24 +167,19 @@ class TestSearchNotes:
         mock_logger.info.assert_any_call("Found 0 results")
 
     @pytest.mark.asyncio
+    @patch("yaaaalrag.server.get_backend_instance")
     @patch("yaaaalrag.server.get_embedding")
     @patch("yaaaalrag.server.logger")
-    async def test_search_notes_default_limit(self, mock_logger, mock_get_embedding):
+    async def test_search_notes_default_limit(self, mock_logger, mock_get_embedding, mock_get_backend):
         """Test search with default limit when not specified."""
         mock_get_embedding.return_value = [0.1] * 384
+        mock_backend, _ = self._make_backend_mock([])
+        mock_get_backend.return_value = mock_backend
 
-        with patch("yaaaalrag.server.psycopg2.connect") as mock_connect:
-            mock_cursor = Mock()
-            mock_cursor.fetchall.return_value = []
-            mock_conn = MagicMock()
-            mock_conn.__enter__.return_value = mock_conn
-            mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-            mock_connect.return_value = mock_conn
+        await server.search_notes("search_notes", {"query": "test"})
 
-            await server.search_notes("search_notes", {"query": "test"})
-
-            # Verify default limit of 5 is used
-            mock_logger.info.assert_any_call("Searching for: test (limit: 5)")
+        # Verify default limit of 5 is used
+        mock_logger.info.assert_any_call("Searching for: test (limit: 5)")
 
     @pytest.mark.asyncio
     @patch("yaaaalrag.server.get_embedding", side_effect=Exception("Embedding error"))
@@ -204,11 +193,11 @@ class TestSearchNotes:
         mock_logger.error.assert_called_once_with("Error during search: Embedding error")
 
     @pytest.mark.asyncio
+    @patch("yaaaalrag.server.get_backend_instance", side_effect=Exception("DB connection failed"))
     @patch("yaaaalrag.server.get_embedding")
-    @patch("yaaaalrag.server.psycopg2.connect", side_effect=Exception("DB connection failed"))
     @patch("yaaaalrag.server.logger")
-    async def test_search_notes_database_error(self, mock_logger, mock_connect, mock_get_embedding):
-        """Test error handling when database connection fails."""
+    async def test_search_notes_database_error(self, mock_logger, mock_get_embedding, mock_get_backend):
+        """Test error handling when backend instantiation fails."""
         mock_get_embedding.return_value = [0.1] * 384
 
         result = await server.search_notes("search_notes", {"query": "test"})
@@ -226,19 +215,13 @@ class TestSearchNotes:
         assert result is None
 
     @pytest.mark.asyncio
+    @patch("yaaaalrag.server.get_backend_instance")
     @patch("yaaaalrag.server.get_embedding")
-    @patch("yaaaalrag.server.psycopg2.connect")
-    async def test_search_notes_short_content_no_truncation(self, mock_connect, mock_get_embedding):
+    async def test_search_notes_short_content_no_truncation(self, mock_get_embedding, mock_get_backend):
         """Test that short content doesn't get truncation indicator."""
         mock_get_embedding.return_value = [0.1] * 384
-
-        mock_cursor = Mock()
-        mock_cursor.fetchall.return_value = [("/path/file.md", "Short content", 0.95)]
-
-        mock_conn = MagicMock()
-        mock_conn.__enter__.return_value = mock_conn
-        mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
+        mock_backend, _ = self._make_backend_mock([("/path/file.md", "Short content", 0.95)])
+        mock_get_backend.return_value = mock_backend
 
         result = await server.search_notes("search_notes", {"query": "test"})
 
@@ -306,20 +289,17 @@ class TestEdgeCasesAndBoundaries:
     """Test edge cases and boundary conditions."""
 
     @pytest.mark.asyncio
+    @patch("yaaaalrag.server.get_backend_instance")
     @patch("yaaaalrag.server.get_embedding")
-    @patch("yaaaalrag.server.psycopg2.connect")
-    async def test_search_notes_exactly_500_chars(self, mock_connect, mock_get_embedding):
+    async def test_search_notes_exactly_500_chars(self, mock_get_embedding, mock_get_backend):
         """Test content exactly at 500 character boundary."""
         mock_get_embedding.return_value = [0.1] * 384
 
         content_500_chars = "x" * 500
-        mock_cursor = Mock()
-        mock_cursor.fetchall.return_value = [("/path/file.md", content_500_chars, 0.95)]
-
-        mock_conn = MagicMock()
-        mock_conn.__enter__.return_value = mock_conn
-        mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
+        mock_backend = Mock()
+        mock_backend.connect.return_value = Mock()
+        mock_backend.search.return_value = [("/path/file.md", content_500_chars, 0.95)]
+        mock_get_backend.return_value = mock_backend
 
         result = await server.search_notes("search_notes", {"query": "test"})
 
@@ -334,18 +314,16 @@ class TestEdgeCasesAndBoundaries:
             await server.search_notes("search_notes", {"limit": 5})
 
     @pytest.mark.asyncio
+    @patch("yaaaalrag.server.get_backend_instance")
     @patch("yaaaalrag.server.get_embedding")
-    @patch("yaaaalrag.server.psycopg2.connect")
-    async def test_search_notes_zero_limit(self, mock_connect, mock_get_embedding):
+    async def test_search_notes_zero_limit(self, mock_get_embedding, mock_get_backend):
         """Test search with limit of 0."""
         mock_get_embedding.return_value = [0.1] * 384
 
-        mock_cursor = Mock()
-        mock_cursor.fetchall.return_value = []
-        mock_conn = MagicMock()
-        mock_conn.__enter__.return_value = mock_conn
-        mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
+        mock_backend = Mock()
+        mock_backend.connect.return_value = Mock()
+        mock_backend.search.return_value = []
+        mock_get_backend.return_value = mock_backend
 
         result = await server.search_notes("search_notes", {"query": "test", "limit": 0})
 

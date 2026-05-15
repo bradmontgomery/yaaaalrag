@@ -1,5 +1,21 @@
 [database]
-connection = dbname=notes_rag user=YOUR_USERNAME
+# Backend type: sqlite (default) or postgresql
+backend = sqlite
+
+# SQLite configuration (used when backend = sqlite)
+# Path can be absolute or relative to ~/.yaaaalrag/
+sqlite_path = notes.db
+
+# Vector quantization for SQLite (optional, uses lower-precision modes)
+# Options: none (default), int8, binary
+# none: Full precision float32
+# int8: 8-bit quantization with minimal quality loss
+# binary: 1-bit quantization with significant quality loss
+vector_quantization = none
+
+# PostgreSQL configuration (used when backend = postgresql)
+# Uncomment and configure if using PostgreSQL:
+# connection = dbname=notes_rag user=YOUR_USERNAME
 
 [embedding]
 # Embedding model to use: tfidf, ollama, or sbert (sentence-transformers)
