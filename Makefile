@@ -1,4 +1,7 @@
-.PHONY: test lint format coverage clean
+.PHONY: install test lint format coverage clean
+
+install:
+	uv sync --extra dev
 
 test:
 	uv run pytest
