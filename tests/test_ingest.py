@@ -4,8 +4,7 @@ import pytest
 
 # Skip tests that use psycopg2 mocking when psycopg2 is not installed
 pytestmark = pytest.mark.skipif(
-    not pytest.importorskip("psycopg2", reason="requires psycopg2"),
-    reason="requires psycopg2"
+    not pytest.importorskip("psycopg2", reason="requires psycopg2"), reason="requires psycopg2"
 )
 
 from yaaaalrag import ingest_notes  # noqa: E402
