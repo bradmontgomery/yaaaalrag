@@ -24,6 +24,8 @@ By default, YAAAALRAG uses SQLite with no external dependencies required.
    uv sync
    ```
 
+   > **Developers:** run `make install` instead — it installs dev dependencies (pytest, ruff, etc.) needed to run the test suite.
+
 2. **Setup database and configuration:**
    ```bash
    uv run setup-db
@@ -56,8 +58,6 @@ By default, YAAAALRAG uses SQLite with no external dependencies required.
 
    2. Install PostgreSQL Python driver:
       ```bash
-      pip install yaaaalrag[postgresql]
-      # or with uv:
       uv pip install yaaaalrag[postgresql]
       ```
 
@@ -75,15 +75,15 @@ By default, YAAAALRAG uses SQLite with no external dependencies required.
 
    ```bash
    # Individual format groups
-   pip install yaaaalrag[html]         # .html, .htm
-   pip install yaaaalrag[pdf]          # .pdf
-   pip install yaaaalrag[docx]         # .docx
-   pip install yaaaalrag[xlsx]         # .xlsx
-   pip install yaaaalrag[pptx]         # .pptx
-   pip install yaaaalrag[odf]          # .odt, .ods, .odp
+   uv pip install yaaaalrag[html]         # .html, .htm
+   uv pip install yaaaalrag[pdf]          # .pdf
+   uv pip install yaaaalrag[docx]         # .docx
+   uv pip install yaaaalrag[xlsx]         # .xlsx
+   uv pip install yaaaalrag[pptx]         # .pptx
+   uv pip install yaaaalrag[odf]          # .odt, .ods, .odp
 
    # Or install all format support at once
-   pip install yaaaalrag[all-formats]
+   uv pip install yaaaalrag[all-formats]
    ```
 
    Then add the extensions to your config:
@@ -100,7 +100,7 @@ By default, YAAAALRAG uses SQLite with no external dependencies required.
    model = sbert
    sbert_model = all-MiniLM-L6-v2
    ```
-   Install with: `pip install yaaaalrag[sbert]`
+   Install with: `uv pip install yaaaalrag[sbert]`
 
    The model is downloaded on first run and cached locally. Subsequent runs are fully offline.
 
@@ -115,7 +115,7 @@ By default, YAAAALRAG uses SQLite with no external dependencies required.
    ```bash
    uv run ingest-notes
    ```
-   Run this periodically to update the index with new/changed notes.
+   Run this periodically to update the index with new/changed notes. If any configured directories are git repositories, `ingest-notes` will automatically run `git pull` on them before ingesting.
 
 5. **Run the MCP server:**
    ```bash
@@ -252,5 +252,4 @@ Unchanged files are skipped, making re-ingestion significantly faster.
 ## Potential future improvements
 
 - Chunk large documents before embedding
-- Add incremental updates instead of full re-ingestion
 - Add metadata filtering (by date, directory, tags)
