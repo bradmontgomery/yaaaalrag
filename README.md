@@ -1,4 +1,6 @@
-# YAAAALRAG: yet another attempt at a local RAG / MCP server
+# 💾 YAAAALRAG
+
+## yet another attempt at a local RAG / MCP server
 
 [![Tests](https://github.com/bradmontgomery/yaaaalrag/actions/workflows/test.yml/badge.svg)](https://github.com/bradmontgomery/yaaaalrag/actions/workflows/test.yml)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)

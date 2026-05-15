@@ -116,7 +116,10 @@ class OllamaEmbedder:
             response.raise_for_status()
             data = response.json()
             if "embeddings" in data:
-                return data["embeddings"][0]
+                embeddings = data["embeddings"]
+                if not embeddings:
+                    raise ValueError("Ollama returned empty embeddings list — input may be blank or too short")
+                return embeddings[0]
             return data["embedding"]
         except requests.exceptions.HTTPError as e:
             raise requests.RequestException(

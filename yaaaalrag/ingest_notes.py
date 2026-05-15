@@ -75,6 +75,9 @@ def document_generator(
                         continue
 
                     content = extract_text(file_path)
+                    if not content.strip():
+                        print(f"[dim]Skipping empty file: {file_path}[/dim]")
+                        continue
                     content_hash = compute_file_hash(content)
                     yield file_path, content, content_hash
                 except ExtractionError as e:
@@ -236,7 +239,8 @@ def main():
                 # Determine file type from the path
                 file_ext = Path(file_path).suffix.lower()
                 metadata = json.dumps({"size": len(content), "file_type": file_ext})
-                batch.append((file_path, content, content_hash, embedding, metadata))
+                clean_content = content.replace("\x00", "")
+                batch.append((file_path, clean_content, content_hash, embedding, metadata))
 
                 if len(batch) >= BATCH_SIZE:
                     backend.insert_documents(conn, batch)
