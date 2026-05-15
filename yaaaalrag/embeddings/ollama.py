@@ -115,8 +115,9 @@ class OllamaEmbedder:
             response = requests.post(url, json=payload, timeout=timeout)
             response.raise_for_status()
             data = response.json()
-            embedding = data["embedding"]
-            return embedding
+            if "embeddings" in data:
+                return data["embeddings"][0]
+            return data["embedding"]
         except requests.exceptions.HTTPError as e:
             raise requests.RequestException(
                 f"HTTP error from Ollama server: {e.response.status_code} {e.response.reason}"
@@ -133,7 +134,7 @@ class OllamaEmbedder:
         except json.JSONDecodeError as e:
             raise json.JSONDecodeError("Invalid JSON response from Ollama", "", 0) from e
         except KeyError as e:
-            raise KeyError("Unexpected Ollama response format - missing 'embedding' field") from e
+            raise KeyError("Unexpected Ollama response format - missing 'embedding' or 'embeddings' field") from e
 
     def save(self, path: Path) -> None:
         """Save the embedder configuration to disk.

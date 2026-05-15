@@ -97,15 +97,21 @@ class PostgreSQLBackend:
             # Ensure content_hash column exists (for existing tables)
             cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS content_hash TEXT")
 
-            # Create vector index
-            cur.execute(
+            # ivfflat and hnsw indexes are limited to 2000 dimensions
+            if embedding_dim <= 2000:
+                cur.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS documents_embedding_idx
+                    ON documents USING ivfflat (embedding vector_cosine_ops)
+                    WITH (lists = 100)
                 """
-                CREATE INDEX IF NOT EXISTS documents_embedding_idx
-                ON documents USING ivfflat (embedding vector_cosine_ops)
-                WITH (lists = 100)
-            """
-            )
-            logger.info("Created vector index")
+                )
+                logger.info("Created vector index")
+            else:
+                logger.warning(
+                    f"Embedding dimension {embedding_dim} exceeds pgvector's 2000-dimension index limit. "
+                    "Skipping index creation — similarity search will use an exact sequential scan."
+                )
 
             conn.commit()
             cur.close()
