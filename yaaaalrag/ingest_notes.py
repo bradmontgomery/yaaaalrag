@@ -127,130 +127,131 @@ def main():
     print("Connecting to database...")
     conn = backend.connect()
 
-    # Fetch existing hashes to identify changes
-    existing_hashes = get_existing_hashes(backend, conn)
-    print(f"Found {len(existing_hashes)} existing documents in DB.")
+    try:
+        # Fetch existing hashes to identify changes
+        existing_hashes = get_existing_hashes(backend, conn)
+        print(f"Found {len(existing_hashes)} existing documents in DB.")
 
-    extensions = config.ingestion_extensions
-    print(f"Configured extensions: {', '.join(extensions)}")
-    print(f"Collecting documents from:\n{chr(10).join(config.ingestion_directories)}")
+        extensions = config.ingestion_extensions
+        print(f"Configured extensions: {', '.join(extensions)}")
+        print(f"Collecting documents from:\n{chr(10).join(config.ingestion_directories)}")
 
-    # Get embedder and fit on all documents
-    model_name = config.embedder_model
-    print(f"Loading embedder model: {model_name}")
-    embedder_class = get_embedder(model_name)
+        # Get embedder and fit on all documents
+        model_name = config.embedder_model
+        print(f"Loading embedder model: {model_name}")
+        embedder_class = get_embedder(model_name)
 
-    # Instantiate embedder with model-specific parameters
-    if model_name == "ollama":
-        if not config.ollama_model:
-            raise ValueError("ollama_model must be specified in config when using 'ollama' embedder")
-        embedder = embedder_class(model=config.ollama_model, base_url=config.ollama_base_url)
-    elif model_name == "sbert":
-        embedder = embedder_class(model_name=config.sbert_model)
-    else:
-        embedder = embedder_class()
+        # Instantiate embedder with model-specific parameters
+        if model_name == "ollama":
+            if not config.ollama_model:
+                raise ValueError("ollama_model must be specified in config when using 'ollama' embedder")
+            embedder = embedder_class(model=config.ollama_model, base_url=config.ollama_base_url)
+        elif model_name == "sbert":
+            embedder = embedder_class(model_name=config.sbert_model)
+        else:
+            embedder = embedder_class()
 
-    print(f"Fitting {model_name} embedder...")
+        print(f"Fitting {model_name} embedder...")
 
-    if model_name == "tfidf":
-        # TF-IDF must see ALL documents to build the vocabulary correctly.
-        # We cannot just fit on new documents.
-        # Note: TfidfVectorizer accepts iterables, so we pass the generator directly
-        # to avoid loading all documents into memory at once.
-        print("[dim]TF-IDF requires reading all documents to fit vectorizer...[/dim]")
-        embedder.fit(content_generator(config.ingestion_directories, extensions))
-    else:
-        # Ollama/SBERT only need one document to determine dimensions
-        gen = content_generator(config.ingestion_directories, extensions)
-        try:
-            first_doc = next(gen)
-            embedder.fit([first_doc])
-        except StopIteration:
-            print("[yellow]No documents found to fit embedder![/yellow]")
+        if model_name == "tfidf":
+            # TF-IDF must see ALL documents to build the vocabulary correctly.
+            # We cannot just fit on new documents.
+            # Note: TfidfVectorizer accepts iterables, so we pass the generator directly
+            # to avoid loading all documents into memory at once.
+            print("[dim]TF-IDF requires reading all documents to fit vectorizer...[/dim]")
+            embedder.fit(content_generator(config.ingestion_directories, extensions))
+        else:
+            # Ollama/SBERT only need one document to determine dimensions
+            gen = content_generator(config.ingestion_directories, extensions)
+            try:
+                first_doc = next(gen)
+                embedder.fit([first_doc])
+            except StopIteration:
+                print("[yellow]No documents found to fit embedder![/yellow]")
+                return
+
+        # Save embedder for use by MCP server
+        embedder.save(config.embedder_path)
+        print(f"Saved embedder to {config.embedder_path}")
+
+        # Prepare for incremental update
+        print("Analyzing changes...")
+
+        current_files = set()
+        files_to_embed = []
+        failed_files = []
+
+        # Identify new or modified files
+        for file_path, content, content_hash in document_generator(config.ingestion_directories, extensions):
+            str_path = str(file_path)
+            current_files.add(str_path)
+
+            # Check if file is new or modified
+            if str_path not in existing_hashes or existing_hashes[str_path] != content_hash:
+                files_to_embed.append((str_path, content, content_hash))
+                if str_path in existing_hashes:
+                    print(f"[dim]Modified: {str_path}[/dim]")
+                else:
+                    print(f"[dim]New: {str_path}[/dim]")
+
+        # Identify deleted files
+        files_to_delete = set(existing_hashes.keys()) - current_files
+
+        if not files_to_embed and not files_to_delete:
+            print("[green]No changes detected. Database is up to date.[/green]")
             return
 
-    # Save embedder for use by MCP server
-    embedder.save(config.embedder_path)
-    print(f"Saved embedder to {config.embedder_path}")
+        print(f"Summary: {len(files_to_embed)} to upsert, {len(files_to_delete)} to delete.")
 
-    # Prepare for incremental update
-    print("Analyzing changes...")
+        # Process Deletions
+        if files_to_delete:
+            print(f"Deleting {len(files_to_delete)} stale documents...")
+            backend.delete_documents(conn, list(files_to_delete))
 
-    current_files = set()
-    files_to_embed = []
-    failed_files = []
+        # Process Upserts (Insert or Update)
+        # Delete modified files first to ensure clean insertion
+        modified_files = [f[0] for f in files_to_embed if f[0] in existing_hashes]
+        if modified_files:
+            print(f"Cleaning up {len(modified_files)} modified documents before re-insertion...")
+            backend.delete_documents(conn, modified_files)
 
-    # Identify new or modified files
-    for file_path, content, content_hash in document_generator(config.ingestion_directories, extensions):
-        str_path = str(file_path)
-        current_files.add(str_path)
+        # Embed and Insert
+        if files_to_embed:
+            print("Ingesting new/modified documents...")
+            batch = []
+            count = 0
 
-        # Check if file is new or modified
-        if str_path not in existing_hashes or existing_hashes[str_path] != content_hash:
-            files_to_embed.append((str_path, content, content_hash))
-            if str_path in existing_hashes:
-                print(f"[dim]Modified: {str_path}[/dim]")
-            else:
-                print(f"[dim]New: {str_path}[/dim]")
+            for file_path, content, content_hash in files_to_embed:
+                # Truncate content for embedding
+                truncated_content = content[:MAX_CONTENT_LENGTH]
 
-    # Identify deleted files
-    files_to_delete = set(existing_hashes.keys()) - current_files
+                # Generate embedding
+                try:
+                    embedding = embedder.embed(truncated_content)
+                except Exception as e:
+                    print(f"[red]Failed to embed {file_path}: {e}[/red]")
+                    failed_files.append((file_path, str(e)))
+                    continue
 
-    if not files_to_embed and not files_to_delete:
-        print("[green]No changes detected. Database is up to date.[/green]")
-        backend.close(conn)
-        return
+                # Determine file type from the path
+                file_ext = Path(file_path).suffix.lower()
+                metadata = json.dumps({"size": len(content), "file_type": file_ext})
+                batch.append((file_path, content, content_hash, embedding, metadata))
 
-    print(f"Summary: {len(files_to_embed)} to upsert, {len(files_to_delete)} to delete.")
+                if len(batch) >= BATCH_SIZE:
+                    backend.insert_documents(conn, batch)
+                    count += len(batch)
+                    print(f"Ingested {count} documents...")
+                    batch = []
 
-    # Process Deletions
-    if files_to_delete:
-        print(f"Deleting {len(files_to_delete)} stale documents...")
-        backend.delete_documents(conn, list(files_to_delete))
-
-    # Process Upserts (Insert or Update)
-    # Delete modified files first to ensure clean insertion
-    modified_files = [f[0] for f in files_to_embed if f[0] in existing_hashes]
-    if modified_files:
-        print(f"Cleaning up {len(modified_files)} modified documents before re-insertion...")
-        backend.delete_documents(conn, modified_files)
-
-    # Embed and Insert
-    if files_to_embed:
-        print("Ingesting new/modified documents...")
-        batch = []
-        count = 0
-
-        for file_path, content, content_hash in files_to_embed:
-            # Truncate content for embedding
-            truncated_content = content[:MAX_CONTENT_LENGTH]
-
-            # Generate embedding
-            try:
-                embedding = embedder.embed(truncated_content)
-            except Exception as e:
-                print(f"[red]Failed to embed {file_path}: {e}[/red]")
-                failed_files.append((file_path, str(e)))
-                continue
-
-            # Determine file type from the path
-            file_ext = Path(file_path).suffix.lower()
-            metadata = json.dumps({"size": len(content), "file_type": file_ext})
-            batch.append((file_path, content, content_hash, embedding, metadata))
-
-            if len(batch) >= BATCH_SIZE:
+            # Insert remaining documents
+            if batch:
                 backend.insert_documents(conn, batch)
                 count += len(batch)
-                print(f"Ingested {count} documents...")
-                batch = []
+                print(f"Ingested {count} documents total.")
 
-        # Insert remaining documents
-        if batch:
-            backend.insert_documents(conn, batch)
-            count += len(batch)
-            print(f"Ingested {count} documents total.")
-
-    backend.close(conn)
+    finally:
+        backend.close(conn)
 
     # Report any failures
     if failed_files:

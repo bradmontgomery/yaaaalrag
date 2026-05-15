@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import configparser
 import os
 import shutil
 from pathlib import Path
@@ -7,7 +6,7 @@ from pathlib import Path
 from rich import print
 
 from yaaaalrag.backends import get_backend
-from yaaaalrag.config import CONFIG_DIR, CONFIG_FILE
+from yaaaalrag.config import CONFIG_DIR, CONFIG_FILE, Config
 from yaaaalrag.embeddings import get_embedder
 
 
@@ -36,13 +35,11 @@ def main():
             print("[red]Warning: config.ini.example not found[/red]")
 
     # Read configuration to determine embedding dimension
-    config = configparser.ConfigParser()
-    config.read(CONFIG_FILE)
-
-    backend_type = config.get("database", "backend", fallback="sqlite")
-    embedder_model = config.get("embedding", "model", fallback="tfidf")
-    ollama_model = config.get("embedding", "ollama_model", fallback="")
-    ollama_base_url = config.get("embedding", "ollama_base_url", fallback="http://127.0.0.1:11434")
+    cfg = Config(CONFIG_FILE)
+    backend_type = cfg.backend_type
+    embedder_model = cfg.embedder_model
+    ollama_model = cfg.ollama_model
+    ollama_base_url = cfg.ollama_base_url
 
     print(f"[bold]Setting up {backend_type.upper()} backend with {embedder_model} embedder[/bold]")
 
@@ -84,9 +81,6 @@ def main():
     print(f"[bold]Setting up {backend_type} database...[/bold]")
 
     try:
-        from yaaaalrag.config import Config
-
-        cfg = Config(CONFIG_FILE)
         backend = get_backend(backend_type, cfg)
         backend.setup_database(embedding_dim)
         print("[bold green]Database setup complete![/bold green]")

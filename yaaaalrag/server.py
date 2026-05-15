@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import asyncio
-import configparser
 import logging
 from pathlib import Path
 
@@ -9,29 +8,20 @@ from mcp.server import Server
 from mcp.types import CallToolResult, TextContent, Tool
 
 from yaaaalrag.backends import get_backend
+from yaaaalrag.config import Config
 from yaaaalrag.embeddings import load_embedder
 
 logger = logging.getLogger(__name__)
 
 # Load configuration
-_config = configparser.ConfigParser()
 config_path = Path.home() / ".yaaaalrag" / "config.ini"
+_cfg = Config(config_path)
 
-# Only read config if file exists (allows tests to mock before import)
-if config_path.exists():
-    _config.read(config_path)
-    BACKEND_TYPE = _config.get("database", "backend", fallback="sqlite")
-    SERVER_NAME = _config.get("mcp", "server_name")
-    EMBEDDER_MODEL = _config.get("embedding", "model", fallback="tfidf")
-    EMBEDDER_PATH = Path.home() / ".yaaaalrag" / _config.get("embedding", "vectorizer_path")
-    LOG_FILE = _config.get("logging", "log_file")
-else:
-    # Default values for testing
-    BACKEND_TYPE = "sqlite"
-    SERVER_NAME = "notes-rag"
-    EMBEDDER_MODEL = "tfidf"
-    EMBEDDER_PATH = Path.home() / ".yaaaalrag" / "vectorizer.pkl"
-    LOG_FILE = "/tmp/yaaaalrag.log"
+BACKEND_TYPE = _cfg.backend_type
+SERVER_NAME = _cfg.server_name
+EMBEDDER_MODEL = _cfg.embedder_model
+EMBEDDER_PATH = _cfg.embedder_path
+LOG_FILE = str(_cfg.log_file)
 
 
 # Configure logging
@@ -54,17 +44,10 @@ _backend = None
 
 
 def get_backend_instance():
-    """Lazy-load database backend.
-
-    Returns:
-        Database backend instance
-    """
+    """Lazy-load database backend."""
     global _backend  # noqa: PLW0603
     if _backend is None:
-        from yaaaalrag.config import Config
-
-        cfg = Config(config_path)
-        _backend = get_backend(BACKEND_TYPE, cfg)
+        _backend = get_backend(BACKEND_TYPE, _cfg)
         logger.info(f"Backend ({BACKEND_TYPE}) loaded successfully")
     return _backend
 

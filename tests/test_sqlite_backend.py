@@ -45,14 +45,15 @@ def test_get_vector_type_float(backend):
 def test_get_vector_type_int8(backend):
     """Test vector type for int8 quantization."""
     backend.quantization = "int8"
-    # int8 quantization uses float storage with reduced precision
+    # sqlite-vec 0.1.x doesn't support int8[N] vec0 columns; uses float[N] storage
     assert backend._get_vector_type(384) == "float[384]"
 
 
 def test_get_vector_type_binary(backend):
     """Test vector type for binary quantization."""
     backend.quantization = "binary"
-    assert backend._get_vector_type(384) == "bit[384]"
+    # sqlite-vec 0.1.x doesn't support bit[N] vec0 columns for insertion; uses float[N]
+    assert backend._get_vector_type(384) == "float[384]"
 
 
 def test_serialize_embedding_float(backend):
@@ -70,7 +71,7 @@ def test_serialize_embedding_int8(backend):
     embedding = [0.5, -0.5, 0.0]
     result = backend._serialize_embedding(embedding)
     assert isinstance(result, bytes)
-    # int8 quantization uses float32 format (4 bytes per dimension) with reduced precision
+    # Stored as float32 (sqlite-vec 0.1.x int8[N] columns not supported for insertion)
     assert len(result) == 12  # 3 float32 values
 
 
@@ -80,8 +81,8 @@ def test_serialize_embedding_binary(backend):
     embedding = [0.5, -0.5, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3]
     result = backend._serialize_embedding(embedding)
     assert isinstance(result, bytes)
-    # 8 bits packed into 1 byte
-    assert len(result) == 1
+    # Stored as float32 (0.0 or 1.0 per dimension) — sqlite-vec 0.1.x doesn't support bit[N]
+    assert len(result) == 32  # 8 float32 values
 
 
 def test_setup_database_creates_tables(backend):

@@ -5,6 +5,7 @@ from typing import Any
 
 import psycopg2
 import psycopg2.extras
+from psycopg2 import sql
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
 logger = logging.getLogger(__name__)
@@ -40,21 +41,27 @@ class PostgreSQLBackend:
         if not isinstance(embedding_dim, int) or embedding_dim <= 0 or embedding_dim > 10000:
             raise ValueError(f"Invalid embedding dimension: {embedding_dim}")
 
-        # Connect to default postgres database to create new database
+        # Parse connection string to determine target DB and connection params
+        dsn_params = psycopg2.extensions.parse_dsn(self.connection_string) if self.connection_string else {}
+        target_db = dsn_params.get("dbname", "notes_rag")
+        maintenance_params = {k: v for k, v in dsn_params.items() if k != "dbname"}
+        maintenance_params["dbname"] = "postgres"
+
+        # Connect to maintenance database to create target database if needed
         try:
-            conn = psycopg2.connect(dbname="postgres")
+            conn = psycopg2.connect(**maintenance_params)
             conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
             cur = conn.cursor()
 
             # Check if database exists
-            cur.execute("SELECT 1 FROM pg_database WHERE datname='notes_rag'")
+            cur.execute("SELECT 1 FROM pg_database WHERE datname=%s", (target_db,))
             exists = cur.fetchone()
 
             if not exists:
-                cur.execute("CREATE DATABASE notes_rag")
-                logger.info("Created database 'notes_rag'")
+                cur.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(target_db)))
+                logger.info(f"Created database '{target_db}'")
             else:
-                logger.info("Database 'notes_rag' already exists")
+                logger.info(f"Database '{target_db}' already exists")
 
             cur.close()
             conn.close()
@@ -62,9 +69,9 @@ class PostgreSQLBackend:
             logger.error(f"Error creating database: {e}")
             raise
 
-        # Connect to notes_rag database to create extension and table
+        # Connect to target database to create extension and table
         try:
-            conn = psycopg2.connect(dbname="notes_rag")
+            conn = psycopg2.connect(**{**dsn_params, "dbname": target_db})
             cur = conn.cursor()
 
             # Create vector extension

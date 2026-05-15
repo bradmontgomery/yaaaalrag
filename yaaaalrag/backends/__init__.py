@@ -48,4 +48,4 @@ def get_backend(backend_type: str, config: "Config") -> "VectorDatabase":
     return backend_class(config)
 
 
-__all__ = ["VectorDatabase", "get_backend"]
+__all__ = ["get_backend"]
