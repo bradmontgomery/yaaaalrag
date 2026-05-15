@@ -188,8 +188,8 @@ vector_quantization = int8  # or 'binary'
 ```
 
 - `none` (default): Full precision float32 (~4 bytes per dimension)
-- `int8`: 8-bit quantization (~1 byte per dimension, <1% quality loss)
-- `binary`: 1-bit quantization (~0.125 bytes per dimension, significant quality loss)
+- `int8`: 8-bit quantization for embedding values, but in the current SQLite implementation vectors are still stored as float32 in a `float[N]` vec column (~4 bytes per dimension, typically with minimal quality loss)
+- `binary`: 1-bit quantization for embedding values, but in the current SQLite implementation vectors are still stored as float32 in a `float[N]` vec column (~4 bytes per dimension, with significant quality loss)
 
 **Note:** Change quantization before first ingestion, or re-ingest all documents after changing.
 

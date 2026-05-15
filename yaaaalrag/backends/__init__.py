@@ -33,9 +33,12 @@ def get_backend(backend_type: str, config: "Config") -> "VectorDatabase":
         from yaaaalrag.backends.postgresql import PostgreSQLBackend
 
         _BACKEND_REGISTRY["postgresql"] = PostgreSQLBackend
-    except ImportError:
+    except ImportError as exc:
         # PostgreSQL backend not available (psycopg2 not installed)
-        pass
+        if backend_type == "postgresql":
+            raise ImportError(
+                "PostgreSQL backend requires psycopg2 to be installed."
+            ) from exc
 
     if backend_type not in _BACKEND_REGISTRY:
         available = ", ".join(_BACKEND_REGISTRY.keys())

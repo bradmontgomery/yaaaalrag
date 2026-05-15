@@ -129,8 +129,10 @@ async def search_notes(name: str, arguments: dict) -> CallToolResult | None:
 
             backend = get_backend_instance()
             conn = backend.connect()
-            results = backend.search(conn, embedding, limit)
-            backend.close(conn)
+            try:
+                results = backend.search(conn, embedding, limit)
+            finally:
+                backend.close(conn)
 
             logger.info(f"Found {len(results)} results")
 

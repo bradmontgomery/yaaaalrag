@@ -115,11 +115,12 @@ class SQLiteBackend:
             logger.info("Created documents table")
 
             # Create vec0 virtual table for embeddings
+            # sqlite-vec vec0 tables use the virtual table rowid as the primary key,
+            # so only valid vec0 column definitions should be declared here.
             vector_type = self._get_vector_type(embedding_dim)
             cur.execute(
                 f"""
                 CREATE VIRTUAL TABLE IF NOT EXISTS vec_documents USING vec0(
-                    document_id INTEGER PRIMARY KEY,
                     embedding {vector_type}
                 )
             """
@@ -283,7 +284,7 @@ class SQLiteBackend:
             return [(row[0], row[1], row[2]) for row in results]
         except Exception as e:
             logger.error(f"Error during search: {e}")
-            return []
+            raise
         finally:
             cur.close()
 
