@@ -93,12 +93,14 @@ class SQLiteBackend:
         cur = conn.cursor()
 
         try:
-            # Create main documents table
+            # Create main documents table.
+            # Note: file_path is intentionally NOT unique — chunked ingestion
+            # inserts multiple rows (one per chunk) sharing the same file_path.
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS documents (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    file_path TEXT UNIQUE NOT NULL,
+                    file_path TEXT NOT NULL,
                     content TEXT NOT NULL,
                     content_hash TEXT,
                     metadata TEXT,
@@ -120,6 +122,53 @@ class SQLiteBackend:
             """
             )
             logger.info(f"Created vec_documents virtual table with {vector_type}")
+
+            # Lexical (BM25) search via FTS5, synced from `documents` with
+            # triggers so insert_documents/delete_documents need no changes.
+            # Degrades gracefully if FTS5 isn't compiled into this sqlite3 build.
+            try:
+                cur.execute(
+                    """
+                    CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
+                        content, content='documents', content_rowid='id'
+                    )
+                """
+                )
+                cur.execute(
+                    """
+                    CREATE TRIGGER IF NOT EXISTS documents_ai AFTER INSERT ON documents BEGIN
+                        INSERT INTO documents_fts(rowid, content) VALUES (new.id, new.content);
+                    END
+                """
+                )
+                cur.execute(
+                    """
+                    CREATE TRIGGER IF NOT EXISTS documents_ad AFTER DELETE ON documents BEGIN
+                        INSERT INTO documents_fts(documents_fts, rowid, content) VALUES ('delete', old.id, old.content);
+                    END
+                """
+                )
+                logger.info("Created documents_fts FTS5 table and sync triggers")
+            except Exception as e:
+                logger.warning(
+                    f"FTS5 not available ({e}); lexical/hybrid search will be disabled "
+                    "and search_lexical() will return no results."
+                )
+
+            # Embedder identity guard: one-row table recording which
+            # embedder/model produced the current vectors.
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS embedder_info (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    embedder TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    dimension INTEGER NOT NULL,
+                    updated_at TEXT DEFAULT (datetime('now'))
+                )
+            """
+            )
+            logger.info("Created embedder_info table")
 
             conn.commit()
             logger.info("Database setup complete")
@@ -280,6 +329,144 @@ class SQLiteBackend:
         except Exception as e:
             logger.error(f"Error during search: {e}")
             raise
+        finally:
+            cur.close()
+
+    def search_lexical(self, conn: Any, query: str, limit: int) -> list[tuple[str, str, float]]:
+        """Perform lexical (BM25) search using the FTS5 documents_fts table.
+
+        Args:
+            conn: sqlite3 connection
+            query: Query text
+            limit: Maximum number of results
+
+        Returns:
+            List of tuples (file_path, content, rank_score). Returns an empty
+            list if FTS5 is unavailable or the query can't be parsed as an
+            FTS5 match expression.
+        """
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                """
+                SELECT d.file_path, d.content, -bm25(documents_fts) as score
+                FROM documents_fts
+                JOIN documents d ON d.id = documents_fts.rowid
+                WHERE documents_fts MATCH ?
+                ORDER BY bm25(documents_fts)
+                LIMIT ?
+                """,
+                (query, limit),
+            )
+            results = cur.fetchall()
+            return [(row[0], row[1], row[2]) for row in results]
+        except Exception as e:
+            logger.warning(f"Lexical search unavailable: {e}")
+            return []
+        finally:
+            cur.close()
+
+    def truncate_documents(self, conn: Any) -> None:
+        """Delete all rows from documents/vec_documents/embedder_info, keeping schema/indexes.
+
+        Args:
+            conn: sqlite3 connection
+        """
+        cur = conn.cursor()
+        try:
+            cur.execute("DELETE FROM documents")
+            cur.execute("DELETE FROM vec_documents")
+            try:
+                cur.execute("INSERT INTO documents_fts(documents_fts) VALUES ('delete-all')")
+            except Exception:
+                pass  # documents_fts unavailable (no FTS5) — nothing to clear
+            try:
+                cur.execute("DELETE FROM embedder_info")
+            except Exception:
+                pass  # embedder_info predates this feature on an old DB — nothing to clear
+            conn.commit()
+        except Exception as e:
+            logger.error(f"Error truncating documents: {e}")
+            conn.rollback()
+            raise
+        finally:
+            cur.close()
+
+    def drop_all(self, conn: Any) -> None:
+        """Drop all tables/triggers this backend created.
+
+        Args:
+            conn: sqlite3 connection
+        """
+        cur = conn.cursor()
+        try:
+            cur.execute("DROP TRIGGER IF EXISTS documents_ai")
+            cur.execute("DROP TRIGGER IF EXISTS documents_ad")
+            cur.execute("DROP TABLE IF EXISTS documents_fts")
+            cur.execute("DROP TABLE IF EXISTS vec_documents")
+            cur.execute("DROP TABLE IF EXISTS embedder_info")
+            cur.execute("DROP TABLE IF EXISTS documents")
+            conn.commit()
+        except Exception as e:
+            logger.error(f"Error dropping schema: {e}")
+            conn.rollback()
+            raise
+        finally:
+            cur.close()
+
+    def get_embedder_info(self, conn: Any) -> dict | None:
+        """Retrieve the recorded embedder identity.
+
+        Args:
+            conn: sqlite3 connection
+
+        Returns:
+            Dict with 'embedder', 'model', 'dimension', or None if unset
+        """
+        cur = conn.cursor()
+        try:
+            cur.execute("SELECT embedder, model, dimension FROM embedder_info WHERE id = 1")
+            row = cur.fetchone()
+            if row is None:
+                return None
+            return {"embedder": row[0], "model": row[1], "dimension": row[2]}
+        except Exception as e:
+            logger.warning(f"Could not fetch embedder info: {e}")
+            return None
+        finally:
+            cur.close()
+
+    def set_embedder_info(self, conn: Any, info: dict) -> None:
+        """Record the embedder identity used for the current data.
+
+        Degrades gracefully (logs a warning, does not raise) if the
+        embedder_info table doesn't exist yet — e.g. a pre-existing database
+        that hasn't been through 'reset-db --recreate' or 'setup-db' since
+        this feature was added. The identity guard simply stays dormant
+        until the table exists.
+
+        Args:
+            conn: sqlite3 connection
+            info: Dict with 'embedder', 'model', 'dimension'
+        """
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                """
+                INSERT INTO embedder_info (id, embedder, model, dimension, updated_at)
+                VALUES (1, ?, ?, ?, datetime('now'))
+                ON CONFLICT(id) DO UPDATE SET
+                    embedder = excluded.embedder,
+                    model = excluded.model,
+                    dimension = excluded.dimension,
+                    updated_at = excluded.updated_at
+                """,
+                (info["embedder"], info["model"], info["dimension"]),
+            )
+            conn.commit()
+        except Exception as e:
+            logger.warning(f"Could not record embedder info (run 'setup-db' or 'reset-db --recreate'?): {e}")
+            conn.rollback()
         finally:
             cur.close()
 

@@ -40,6 +40,8 @@ def main():
     embedder_model = cfg.embedder_model
     ollama_model = cfg.ollama_model
     ollama_base_url = cfg.ollama_base_url
+    sbert_model = cfg.sbert_model
+    tfidf_max_features = cfg.tfidf_max_features
 
     print(f"[bold]Setting up {backend_type.upper()} backend with {embedder_model} embedder[/bold]")
 
@@ -63,6 +65,20 @@ def main():
                 print(f"[red]Failed to probe Ollama model: {e}[/red]")
                 print("[yellow]Please ensure Ollama is running and the model is pulled.[/yellow]")
                 return
+        elif embedder_model == "sbert":
+            # SBERT only determines its dimension after fit(); probe with a
+            # dummy document (mirrors the Ollama probing above).
+            embedder = embedder_class(model_name=sbert_model)
+            try:
+                print("[dim]Probing SBERT model for dimension...[/dim]")
+                embedder.fit(["probe"])
+                embedding_dim = embedder.dimension
+            except Exception as e:
+                print(f"[red]Failed to load SBERT model: {e}[/red]")
+                return
+        elif embedder_model == "tfidf":
+            embedder = embedder_class(max_features=tfidf_max_features)
+            embedding_dim = embedder.dimension
         else:
             embedder = embedder_class()
             embedding_dim = embedder.dimension

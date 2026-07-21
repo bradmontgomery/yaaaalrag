@@ -11,6 +11,7 @@ DEFAULT_CONFIG: dict[str, dict[str, str]] = {
         "sqlite_path": "notes.db",
         "vector_quantization": "none",
         "connection": "",
+        "vector_index": "none",
     },
     "embedding": {
         "model": "tfidf",
@@ -19,10 +20,17 @@ DEFAULT_CONFIG: dict[str, dict[str, str]] = {
         "ollama_base_url": "http://127.0.0.1:11434",
         "ollama_timeout": "30",
         "sbert_model": "all-MiniLM-L6-v2",
+        "tfidf_max_features": "384",
     },
     "ingestion": {
         "directories": "",
         "extensions": ".md, .txt",
+        "chunk_size": "1000",
+        "chunk_overlap": "100",
+    },
+    "retrieval": {
+        "hybrid_search": "true",
+        "rrf_k": "60",
     },
     "mcp": {
         "server_name": "notes-rag",
@@ -154,6 +162,25 @@ class Config:
         return quant
 
     @property
+    def vector_index(self) -> str:
+        """Get PostgreSQL vector index type.
+
+        Returns:
+            Index type: 'none' (exact sequential scan, recommended below ~100K rows)
+            or 'ivfflat'
+        """
+        index_type = self.get("database", "vector_index", DEFAULT_CONFIG["database"]["vector_index"])
+        valid_types = ["none", "ivfflat"]
+        if index_type not in valid_types:
+            import logging
+
+            logging.warning(
+                f"Invalid vector_index '{index_type}'. Must be one of: {', '.join(valid_types)}. Using 'none'."
+            )
+            return "none"
+        return index_type
+
+    @property
     def embedder_model(self) -> str:
         """Get embedder model name."""
         return self.get("embedding", "model", DEFAULT_CONFIG["embedding"]["model"])
@@ -173,6 +200,16 @@ class Config:
     def sbert_model(self) -> str:
         """Get sentence-transformers model name."""
         return self.get("embedding", "sbert_model", DEFAULT_CONFIG["embedding"]["sbert_model"])
+
+    @property
+    def tfidf_max_features(self) -> int:
+        """Get maximum vocabulary size (and vector dimension) for the TF-IDF embedder."""
+        raw = self.get("embedding", "tfidf_max_features", DEFAULT_CONFIG["embedding"]["tfidf_max_features"])
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = int(DEFAULT_CONFIG["embedding"]["tfidf_max_features"])
+        return value if value > 0 else int(DEFAULT_CONFIG["embedding"]["tfidf_max_features"])
 
     @property
     def ollama_base_url(self) -> str:
@@ -202,6 +239,47 @@ class Config:
             if ext:
                 extensions.append(ext)
         return extensions
+
+    @property
+    def chunk_size(self) -> int:
+        """Get chunk size in characters for document chunking.
+
+        Note: this is a character count, not a token count (no tokenizer
+        dependency). ~1000 chars roughly approximates SBERT's 256-token limit.
+        A value of 0 disables chunking (one row per document, legacy behavior).
+        """
+        raw = self.get("ingestion", "chunk_size", DEFAULT_CONFIG["ingestion"]["chunk_size"])
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = int(DEFAULT_CONFIG["ingestion"]["chunk_size"])
+        return max(value, 0)
+
+    @property
+    def chunk_overlap(self) -> int:
+        """Get chunk overlap in characters for document chunking."""
+        raw = self.get("ingestion", "chunk_overlap", DEFAULT_CONFIG["ingestion"]["chunk_overlap"])
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = int(DEFAULT_CONFIG["ingestion"]["chunk_overlap"])
+        return max(value, 0)
+
+    @property
+    def hybrid_search(self) -> bool:
+        """Get whether hybrid (dense + BM25 lexical) search is enabled."""
+        raw = self.get("retrieval", "hybrid_search", DEFAULT_CONFIG["retrieval"]["hybrid_search"])
+        return str(raw).strip().lower() in ("true", "1", "yes", "on")
+
+    @property
+    def rrf_k(self) -> int:
+        """Get the k constant used in Reciprocal Rank Fusion."""
+        raw = self.get("retrieval", "rrf_k", DEFAULT_CONFIG["retrieval"]["rrf_k"])
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = int(DEFAULT_CONFIG["retrieval"]["rrf_k"])
+        return value if value > 0 else int(DEFAULT_CONFIG["retrieval"]["rrf_k"])
 
     @property
     def log_file(self) -> Path:

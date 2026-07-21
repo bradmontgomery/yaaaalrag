@@ -186,6 +186,52 @@ class TestEmbedderDimensionDetection:
             # Verify that fit was called
             mock_embedder.fit.assert_called()
 
+    @patch("yaaaalrag.setup_db.CONFIG_DIR")
+    @patch("yaaaalrag.setup_db.CONFIG_FILE")
+    @patch("psycopg2.connect")
+    @patch("yaaaalrag.setup_db.get_embedder")
+    def test_sbert_embedder_dimension_detection(self, mock_get_embedder, mock_connect, mock_file, mock_dir):
+        """Test that SBERT embedder dimension is detected via fitting (probing).
+
+        SBERTEmbedder.dimension raises RuntimeError until fit() has run, so
+        setup_db must probe it the same way it probes Ollama.
+        """
+        mock_dir.exists.return_value = True
+        mock_file.exists.return_value = True
+
+        mock_embedder_class = MagicMock()
+        mock_embedder = MagicMock()
+        mock_embedder.dimension = 384  # all-MiniLM-L6-v2 dimension
+        mock_embedder_class.return_value = mock_embedder
+        mock_get_embedder.return_value = mock_embedder_class
+
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+        mock_cursor.fetchone.return_value = None
+        mock_connect.return_value = mock_conn
+
+        with patch("configparser.ConfigParser") as mock_config, patch("builtins.print"):
+            mock_config_inst = MagicMock()
+            mock_config.return_value = mock_config_inst
+
+            def config_get(section, key, fallback=None):
+                if section == "embedding":
+                    if key == "model":
+                        return "sbert"
+                    elif key == "sbert_model":
+                        return "all-MiniLM-L6-v2"
+                return fallback
+
+            mock_config_inst.get.side_effect = config_get
+
+            setup_db.main()
+
+            # Verify that fit was called to probe the dimension, and the
+            # correct sbert_model was passed to the embedder constructor.
+            mock_embedder.fit.assert_called()
+            mock_embedder_class.assert_called_with(model_name="all-MiniLM-L6-v2")
+
 
 class TestDatabaseCreation:
     """Test database creation and initialization."""

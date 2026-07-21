@@ -116,9 +116,12 @@ class TestSearchNotes:
         mock_conn = Mock()
         mock_backend.connect.return_value = mock_conn
         mock_backend.search.return_value = search_results
+        mock_backend.search_lexical.return_value = []
+        mock_backend.get_embedder_info.return_value = None
         return mock_backend, mock_conn
 
     @pytest.mark.asyncio
+    @patch("yaaaalrag.server.HYBRID_SEARCH", False)
     @patch("yaaaalrag.server.get_backend_instance")
     @patch("yaaaalrag.server.get_embedding")
     @patch("yaaaalrag.server.logger")
@@ -215,6 +218,7 @@ class TestSearchNotes:
         assert result is None
 
     @pytest.mark.asyncio
+    @patch("yaaaalrag.server.HYBRID_SEARCH", False)
     @patch("yaaaalrag.server.get_backend_instance")
     @patch("yaaaalrag.server.get_embedding")
     async def test_search_notes_short_content_no_truncation(self, mock_get_embedding, mock_get_backend):
@@ -228,6 +232,54 @@ class TestSearchNotes:
         output_text = result.content[0].text
         assert "..." not in output_text
         assert "Short content" in output_text
+
+    @pytest.mark.asyncio
+    @patch("yaaaalrag.server.HYBRID_SEARCH", False)
+    @patch("yaaaalrag.server.get_backend_instance")
+    @patch("yaaaalrag.server.get_embedding")
+    async def test_search_notes_embedder_mismatch_raises(self, mock_get_embedding, mock_get_backend):
+        """A recorded embedder identity that disagrees with config must abort the search."""
+        mock_get_embedding.return_value = [0.1] * 384
+        mock_backend, _ = self._make_backend_mock([])
+        mock_backend.get_embedder_info.return_value = {
+            "embedder": "sbert",
+            "model": "all-MiniLM-L6-v2",
+            "dimension": 384,
+        }
+        mock_get_backend.return_value = mock_backend
+
+        result = await server.search_notes("search_notes", {"query": "test"})
+
+        assert "Error:" in result.content[0].text
+        assert "Embedder mismatch" in result.content[0].text
+        mock_backend.search.assert_not_called()
+
+    @pytest.mark.asyncio
+    @patch("yaaaalrag.server.HYBRID_SEARCH", True)
+    @patch("yaaaalrag.server.get_backend_instance")
+    @patch("yaaaalrag.server.get_embedding")
+    async def test_search_notes_hybrid_search_fuses_results(self, mock_get_embedding, mock_get_backend):
+        """When hybrid_search is enabled, dense and lexical results are fused via RRF."""
+        mock_get_embedding.return_value = [0.1] * 384
+        mock_backend, mock_conn = self._make_backend_mock(
+            [("/path/dense.md", "dense hit", 0.9), ("/path/both.md", "both hit", 0.8)]
+        )
+        mock_backend.search_lexical.return_value = [
+            ("/path/both.md", "both hit", 5.0),
+            ("/path/lexical.md", "lexical hit", 3.0),
+        ]
+        mock_get_backend.return_value = mock_backend
+
+        result = await server.search_notes("search_notes", {"query": "test", "limit": 5})
+
+        output_text = result.content[0].text
+        assert "both.md" in output_text  # appears in both lists, should rank first
+        assert "dense.md" in output_text
+        assert "lexical.md" in output_text
+        mock_backend.search.assert_called_once()
+        mock_backend.search_lexical.assert_called_once()
+        # Fused result for "both.md" should outrank single-list results
+        assert output_text.index("both.md") < output_text.index("dense.md")
 
 
 class TestMainFunction:
@@ -289,6 +341,7 @@ class TestEdgeCasesAndBoundaries:
     """Test edge cases and boundary conditions."""
 
     @pytest.mark.asyncio
+    @patch("yaaaalrag.server.HYBRID_SEARCH", False)
     @patch("yaaaalrag.server.get_backend_instance")
     @patch("yaaaalrag.server.get_embedding")
     async def test_search_notes_exactly_500_chars(self, mock_get_embedding, mock_get_backend):
@@ -299,6 +352,7 @@ class TestEdgeCasesAndBoundaries:
         mock_backend = Mock()
         mock_backend.connect.return_value = Mock()
         mock_backend.search.return_value = [("/path/file.md", content_500_chars, 0.95)]
+        mock_backend.get_embedder_info.return_value = None
         mock_get_backend.return_value = mock_backend
 
         result = await server.search_notes("search_notes", {"query": "test"})
@@ -323,6 +377,8 @@ class TestEdgeCasesAndBoundaries:
         mock_backend = Mock()
         mock_backend.connect.return_value = Mock()
         mock_backend.search.return_value = []
+        mock_backend.search_lexical.return_value = []
+        mock_backend.get_embedder_info.return_value = None
         mock_get_backend.return_value = mock_backend
 
         result = await server.search_notes("search_notes", {"query": "test", "limit": 0})

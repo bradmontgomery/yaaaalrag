@@ -1,3 +1,4 @@
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -32,11 +33,16 @@ def mock_embedder():
 def mock_config():
     with patch("yaaaalrag.ingest_notes.config") as mock_cfg:
         mock_cfg.db_connection = "dbname=test"
+        mock_cfg.backend_type = "postgresql"
         mock_cfg.ingestion_directories = ["/tmp/notes"]
         mock_cfg.ingestion_extensions = [".md", ".txt"]
         mock_cfg.embedder_model = "tfidf"
         mock_cfg.embedder_path = "/tmp/vectorizer.pkl"
         mock_cfg.ollama_model = ""
+        mock_cfg.sbert_model = "all-MiniLM-L6-v2"
+        mock_cfg.tfidf_max_features = 384
+        mock_cfg.chunk_size = 0
+        mock_cfg.chunk_overlap = 0
         yield mock_cfg
 
 
@@ -116,6 +122,7 @@ def test_main_incremental_no_changes(mock_content_gen, mock_doc_gen, mock_db_con
     # Setup existing hashes
     mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
     mock_cur.fetchall.return_value = [("/tmp/notes/file1.md", "hash1")]
+    mock_cur.fetchone.return_value = None  # no recorded embedder identity yet
 
     # Setup document generator to return same file with same hash
     mock_doc_gen.return_value = [("/tmp/notes/file1.md", "content", "hash1")]
@@ -142,6 +149,7 @@ def test_main_incremental_new_file(mock_content_gen, mock_doc_gen, mock_db_conne
     # Empty DB
     mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
     mock_cur.fetchall.return_value = []
+    mock_cur.fetchone.return_value = None  # no recorded embedder identity yet
 
     # Mock encoding for execute_values
     mock_cur.connection.encoding = "UTF8"
@@ -165,6 +173,7 @@ def test_main_incremental_modified_file(mock_content_gen, mock_doc_gen, mock_db_
     # DB has old version
     mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
     mock_cur.fetchall.return_value = [("/tmp/notes/file.md", "oldhash")]
+    mock_cur.fetchone.return_value = None  # no recorded embedder identity yet
 
     # Mock encoding for execute_values
     mock_cur.connection.encoding = "UTF8"
@@ -195,6 +204,7 @@ def test_main_incremental_deleted_file(mock_content_gen, mock_doc_gen, mock_db_c
     # DB has file
     mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
     mock_cur.fetchall.return_value = [("/tmp/notes/deleted.md", "hash")]
+    mock_cur.fetchone.return_value = None  # no recorded embedder identity yet
 
     # Disk is empty
     mock_doc_gen.return_value = []
@@ -209,3 +219,87 @@ def test_main_incremental_deleted_file(mock_content_gen, mock_doc_gen, mock_db_c
             delete_called = True
             break
     assert delete_called
+
+
+@patch("yaaaalrag.ingest_notes.document_generator")
+@patch("yaaaalrag.ingest_notes.content_generator")
+def test_main_chunking_enabled_inserts_multiple_rows_per_file(
+    mock_content_gen, mock_doc_gen, mock_db_connection, mock_embedder, mock_config
+):
+    """When chunk_size > 0, a single large file should produce multiple document rows."""
+    mock_config.chunk_size = 50
+    mock_config.chunk_overlap = 5
+
+    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
+    mock_cur.fetchall.return_value = []
+    mock_cur.fetchone.return_value = None
+    mock_cur.connection.encoding = "UTF8"
+
+    long_content = "\n\n".join(f"Paragraph {i} with some filler words here." for i in range(20))
+    mock_doc_gen.return_value = [("/tmp/notes/big.md", long_content, "bighash")]
+    mock_content_gen.return_value = iter([long_content])
+
+    with patch("psycopg2.extras.execute_values") as mock_execute_values:
+        ingest_notes.main()
+
+        assert mock_execute_values.called
+        batch = mock_execute_values.call_args[0][2]
+        assert len(batch) > 1
+        # All chunks share the same file_path and content_hash
+        assert all(row[0] == "/tmp/notes/big.md" for row in batch)
+        assert all(row[2] == "bighash" for row in batch)
+        # Chunk metadata should be present
+        for row in batch:
+            metadata = json.loads(row[4])
+            assert "chunk_index" in metadata
+            assert "chunk_count" in metadata
+
+
+@patch("yaaaalrag.ingest_notes.document_generator")
+@patch("yaaaalrag.ingest_notes.content_generator")
+def test_main_chunking_disabled_inserts_one_row_per_file(
+    mock_content_gen, mock_doc_gen, mock_db_connection, mock_embedder, mock_config
+):
+    """When chunk_size == 0 (default), one row per file is inserted with no chunk metadata."""
+    mock_config.chunk_size = 0
+    mock_config.chunk_overlap = 0
+
+    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
+    mock_cur.fetchall.return_value = []
+    mock_cur.fetchone.return_value = None
+    mock_cur.connection.encoding = "UTF8"
+
+    mock_doc_gen.return_value = [("/tmp/notes/small.md", "short content", "hash")]
+    mock_content_gen.return_value = iter(["short content"])
+
+    with patch("psycopg2.extras.execute_values") as mock_execute_values:
+        ingest_notes.main()
+
+        batch = mock_execute_values.call_args[0][2]
+        assert len(batch) == 1
+        metadata = json.loads(batch[0][4])
+        assert "chunk_index" not in metadata
+
+
+@patch("yaaaalrag.ingest_notes.document_generator")
+@patch("yaaaalrag.ingest_notes.content_generator")
+def test_main_embedder_mismatch_aborts_ingestion(
+    mock_content_gen, mock_doc_gen, mock_db_connection, mock_embedder, mock_config
+):
+    """If the DB was ingested with a different embedder/model, main() must abort."""
+    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
+    mock_cur.fetchall.return_value = [("/tmp/notes/file.md", "hash")]
+    # Recorded identity differs from mock_config's "tfidf"
+    mock_cur.fetchone.return_value = ("sbert", "all-MiniLM-L6-v2", 384)
+
+    mock_doc_gen.return_value = [("/tmp/notes/file.md", "content", "hash")]
+    mock_content_gen.return_value = iter(["content"])
+
+    ingest_notes.main()
+
+    # Should not have fit the embedder or executed any DELETE/INSERT
+    mock_embedder.fit.assert_not_called()
+    for call in mock_cur.execute.call_args_list:
+        query = call[0][0]
+        assert "DELETE" not in query
+        assert "INSERT" not in query

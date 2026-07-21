@@ -250,3 +250,112 @@ def test_close(backend):
     # Attempting to use closed connection should fail
     with pytest.raises(Exception):
         conn.cursor()
+
+
+def test_file_path_is_not_unique(backend):
+    """Test that multiple rows can share a file_path (required for chunking)."""
+    backend.setup_database(3)
+    conn = backend.connect()
+
+    batch = [
+        ("/path/1.md", "chunk one", "hash1", [0.1, 0.2, 0.3], '{"chunk_index": 0}'),
+        ("/path/1.md", "chunk two", "hash1", [0.4, 0.5, 0.6], '{"chunk_index": 1}'),
+    ]
+    backend.insert_documents(conn, batch)
+
+    cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) FROM documents WHERE file_path = '/path/1.md'")
+    assert cur.fetchone()[0] == 2
+    cur.close()
+    conn.close()
+
+
+def test_search_lexical(backend):
+    """Test lexical (FTS5/BM25) search."""
+    backend.setup_database(3)
+    conn = backend.connect()
+
+    batch = [
+        ("/path/1.md", "the quick brown fox jumps", "hash1", [0.1, 0.2, 0.3], "{}"),
+        ("/path/2.md", "a lazy dog sleeps all day", "hash2", [0.4, 0.5, 0.6], "{}"),
+    ]
+    backend.insert_documents(conn, batch)
+
+    results = backend.search_lexical(conn, "fox", 5)
+
+    assert len(results) == 1
+    assert results[0][0] == "/path/1.md"
+    conn.close()
+
+
+def test_search_lexical_deletes_sync_to_fts(backend):
+    """Test that deleting documents removes them from the FTS index too."""
+    backend.setup_database(3)
+    conn = backend.connect()
+
+    batch = [
+        ("/path/1.md", "unique keyword zephyr", "hash1", [0.1, 0.2, 0.3], "{}"),
+    ]
+    backend.insert_documents(conn, batch)
+    assert len(backend.search_lexical(conn, "zephyr", 5)) == 1
+
+    backend.delete_documents(conn, ["/path/1.md"])
+    assert backend.search_lexical(conn, "zephyr", 5) == []
+    conn.close()
+
+
+def test_truncate_documents(backend):
+    """Test truncating clears documents, vectors, and the FTS index."""
+    backend.setup_database(3)
+    conn = backend.connect()
+
+    batch = [
+        ("/path/1.md", "hello world", "hash1", [0.1, 0.2, 0.3], "{}"),
+    ]
+    backend.insert_documents(conn, batch)
+
+    backend.truncate_documents(conn)
+
+    cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) FROM documents")
+    assert cur.fetchone()[0] == 0
+    cur.execute("SELECT COUNT(*) FROM vec_documents")
+    assert cur.fetchone()[0] == 0
+    cur.close()
+    assert backend.search_lexical(conn, "hello", 5) == []
+    conn.close()
+
+
+def test_set_embedder_info_degrades_gracefully_on_missing_table(backend):
+    """A pre-existing DB without the embedder_info table (predates this feature)
+    must not crash ingestion — set_embedder_info should warn and no-op."""
+    conn = backend.connect()
+    cur = conn.cursor()
+    cur.execute("CREATE TABLE documents (id INTEGER PRIMARY KEY)")
+    conn.commit()
+    cur.close()
+
+    # Should not raise
+    backend.set_embedder_info(conn, {"embedder": "tfidf", "model": "tfidf", "dimension": 384})
+    assert backend.get_embedder_info(conn) is None
+
+    conn.close()
+
+
+def test_embedder_info_roundtrip(backend):
+    """Test setting and getting embedder identity."""
+    backend.setup_database(3)
+    conn = backend.connect()
+
+    assert backend.get_embedder_info(conn) is None
+
+    backend.set_embedder_info(conn, {"embedder": "sbert", "model": "all-MiniLM-L6-v2", "dimension": 384})
+    info = backend.get_embedder_info(conn)
+    assert info == {"embedder": "sbert", "model": "all-MiniLM-L6-v2", "dimension": 384}
+
+    # Setting again updates the single row rather than erroring
+    backend.set_embedder_info(conn, {"embedder": "tfidf", "model": "tfidf", "dimension": 384})
+    info = backend.get_embedder_info(conn)
+    assert info == {"embedder": "tfidf", "model": "tfidf", "dimension": 384}
+
+    conn.close()
