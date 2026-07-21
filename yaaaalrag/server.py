@@ -10,6 +10,7 @@ from mcp.types import CallToolResult, TextContent, Tool
 from yaaaalrag.backends import get_backend
 from yaaaalrag.config import Config
 from yaaaalrag.embeddings import load_embedder
+from yaaaalrag.retrieval import reciprocal_rank_fusion
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,15 @@ SERVER_NAME = _cfg.server_name
 EMBEDDER_MODEL = _cfg.embedder_model
 EMBEDDER_PATH = _cfg.embedder_path
 LOG_FILE = str(_cfg.log_file)
+HYBRID_SEARCH = _cfg.hybrid_search
+RRF_K = _cfg.rrf_k
+
+if EMBEDDER_MODEL == "ollama":
+    EMBEDDER_MODEL_IDENTIFIER = _cfg.ollama_model
+elif EMBEDDER_MODEL == "sbert":
+    EMBEDDER_MODEL_IDENTIFIER = _cfg.sbert_model
+else:
+    EMBEDDER_MODEL_IDENTIFIER = EMBEDDER_MODEL
 
 
 # Configure logging
@@ -50,6 +60,29 @@ def get_backend_instance():
         _backend = get_backend(BACKEND_TYPE, _cfg)
         logger.info(f"Backend ({BACKEND_TYPE}) loaded successfully")
     return _backend
+
+
+def check_embedder_identity(backend, conn) -> None:
+    """Refuse to search if the DB's recorded embedder differs from the configured one.
+
+    A dimension match alone doesn't mean the vectors are comparable (e.g.
+    TF-IDF and SBERT can share a dimension by coincidence), so mismatched
+    embedder/model similarity scores would be meaningless.
+
+    Raises:
+        RuntimeError: If a recorded embedder identity exists and disagrees
+            with the configured embedder/model.
+    """
+    info = backend.get_embedder_info(conn)
+    if info is not None and (info["embedder"] != EMBEDDER_MODEL or info["model"] != EMBEDDER_MODEL_IDENTIFIER):
+        message = (
+            f"Embedder mismatch: this database was ingested with '{info['embedder']}' "
+            f"(model: {info['model']}), but config.ini specifies '{EMBEDDER_MODEL}' "
+            f"(model: {EMBEDDER_MODEL_IDENTIFIER}). Run 'ingest-notes' after fixing the config, "
+            "or 'reset-db --recreate' to switch embedders."
+        )
+        logger.error(message)
+        raise RuntimeError(message)
 
 
 def get_embedding(text: str) -> list[float]:
@@ -113,7 +146,17 @@ async def search_notes(name: str, arguments: dict) -> CallToolResult | None:
             backend = get_backend_instance()
             conn = backend.connect()
             try:
-                results = backend.search(conn, embedding, limit)
+                check_embedder_identity(backend, conn)
+
+                if HYBRID_SEARCH:
+                    over_fetch = max(limit * 3, limit)
+                    dense_results = backend.search(conn, embedding, over_fetch)
+                    lexical_results = backend.search_lexical(conn, query, over_fetch)
+                    results = reciprocal_rank_fusion(dense_results, lexical_results, k=RRF_K, limit=limit)
+                    score_label = "Score"
+                else:
+                    results = backend.search(conn, embedding, limit)
+                    score_label = "Similarity"
             finally:
                 backend.close(conn)
 
@@ -124,7 +167,7 @@ async def search_notes(name: str, arguments: dict) -> CallToolResult | None:
 
             output = "\n\n".join(
                 [
-                    f"File: {r[0]}\nSimilarity: {r[2]:.3f}\n{r[1][:500]}{('...' if len(r[1]) > 500 else '')}"
+                    f"File: {r[0]}\n{score_label}: {r[2]:.3f}\n{r[1][:500]}{('...' if len(r[1]) > 500 else '')}"
                     for r in results
                 ]
             )

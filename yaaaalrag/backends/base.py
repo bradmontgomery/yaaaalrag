@@ -68,6 +68,65 @@ class VectorDatabase(Protocol):
         """
         ...
 
+    def search_lexical(self, conn: Any, query: str, limit: int) -> list[tuple[str, str, float]]:
+        """Perform lexical (BM25/full-text) search.
+
+        Args:
+            conn: Database connection
+            query: Query text
+            limit: Maximum number of results
+
+        Returns:
+            List of tuples containing (file_path, content, rank_score).
+            Returns an empty list if lexical search is unavailable (e.g.
+            FTS5 not compiled into the local sqlite3 build).
+        """
+        ...
+
+    def truncate_documents(self, conn: Any) -> None:
+        """Delete all rows from the documents table (and any lexical index),
+        keeping the schema and indexes in place. Also clears the recorded
+        embedder identity, since the data it described no longer exists.
+
+        Args:
+            conn: Database connection
+        """
+        ...
+
+    def drop_all(self, conn: Any) -> None:
+        """Drop all tables/indexes/triggers this backend created.
+
+        Used before setup_database() to force a true schema rebuild (e.g. to
+        pick up a schema change like removing SQLite's file_path UNIQUE
+        constraint), since CREATE TABLE IF NOT EXISTS alone won't alter an
+        existing table's definition.
+
+        Args:
+            conn: Database connection
+        """
+        ...
+
+    def get_embedder_info(self, conn: Any) -> dict | None:
+        """Retrieve the embedder identity recorded at the last successful ingestion.
+
+        Args:
+            conn: Database connection
+
+        Returns:
+            Dict with keys 'embedder', 'model', 'dimension', or None if no
+            ingestion has recorded one yet.
+        """
+        ...
+
+    def set_embedder_info(self, conn: Any, info: dict) -> None:
+        """Record the embedder identity used for the current data.
+
+        Args:
+            conn: Database connection
+            info: Dict with keys 'embedder', 'model', 'dimension'
+        """
+        ...
+
     def close(self, conn: Any) -> None:
         """Close connection and cleanup.
 

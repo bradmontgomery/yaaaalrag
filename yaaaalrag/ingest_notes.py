@@ -8,6 +8,7 @@ from typing import Iterator
 from rich import print
 
 from yaaaalrag.backends import get_backend
+from yaaaalrag.chunking import chunk_text
 from yaaaalrag.config import config
 from yaaaalrag.embeddings import get_embedder
 from yaaaalrag.extractors import ExtractionError, extract_text, get_extractor
@@ -141,6 +142,32 @@ def main():
 
         # Get embedder and fit on all documents
         model_name = config.embedder_model
+        if model_name == "ollama":
+            model_identifier = config.ollama_model
+        elif model_name == "sbert":
+            model_identifier = config.sbert_model
+        else:
+            model_identifier = model_name
+
+        # Embedder-identity guard: refuse to mix vectors from a different
+        # embedder/model into an already-ingested database (the vectors
+        # would share a dimension but live in incomparable spaces).
+        existing_embedder_info = backend.get_embedder_info(conn)
+        if existing_embedder_info is not None and (
+            existing_embedder_info["embedder"] != model_name or existing_embedder_info["model"] != model_identifier
+        ):
+            print(
+                f"[red]Embedder mismatch: this database was ingested with "
+                f"'{existing_embedder_info['embedder']}' (model: {existing_embedder_info['model']}), "
+                f"but config.ini specifies '{model_name}' (model: {model_identifier}).[/red]"
+            )
+            print(
+                "[yellow]Mixing vectors from different embedders produces meaningless similarity scores. "
+                "Run 'reset-db --recreate' (or --truncate to keep the current embedder) before re-ingesting "
+                "with a different one.[/yellow]"
+            )
+            return
+
         print(f"Loading embedder model: {model_name}")
         embedder_class = get_embedder(model_name)
 
@@ -151,6 +178,8 @@ def main():
             embedder = embedder_class(model=config.ollama_model, base_url=config.ollama_base_url)
         elif model_name == "sbert":
             embedder = embedder_class(model_name=config.sbert_model)
+        elif model_name == "tfidf":
+            embedder = embedder_class(max_features=config.tfidf_max_features)
         else:
             embedder = embedder_class()
 
@@ -206,6 +235,12 @@ def main():
 
         print(f"Summary: {len(files_to_embed)} to upsert, {len(files_to_delete)} to delete.")
 
+        # Record embedder identity for the mismatch guard on future runs.
+        # Only written when real work happens (not on a no-op run).
+        backend.set_embedder_info(
+            conn, {"embedder": model_name, "model": model_identifier, "dimension": embedder.dimension}
+        )
+
         # Process Deletions
         if files_to_delete:
             print(f"Deleting {len(files_to_delete)} stale documents...")
@@ -224,29 +259,43 @@ def main():
             batch = []
             count = 0
 
+            chunk_size = config.chunk_size
+            chunk_overlap = config.chunk_overlap
+
             for file_path, content, content_hash in files_to_embed:
-                # Truncate content for embedding
-                truncated_content = content[:MAX_CONTENT_LENGTH]
-
-                # Generate embedding
-                try:
-                    embedding = embedder.embed(truncated_content)
-                except Exception as e:
-                    print(f"[red]Failed to embed {file_path}: {e}[/red]")
-                    failed_files.append((file_path, str(e)))
-                    continue
-
-                # Determine file type from the path
                 file_ext = Path(file_path).suffix.lower()
-                metadata = json.dumps({"size": len(content), "file_type": file_ext})
                 clean_content = content.replace("\x00", "")
-                batch.append((file_path, clean_content, content_hash, embedding, metadata))
 
-                if len(batch) >= BATCH_SIZE:
-                    backend.insert_documents(conn, batch)
-                    count += len(batch)
-                    print(f"Ingested {count} documents...")
-                    batch = []
+                if chunk_size > 0:
+                    # Chunk the full document so nothing beyond MAX_CONTENT_LENGTH
+                    # (or the embedder's own token limit) goes unindexed.
+                    pieces = chunk_text(clean_content, chunk_size, chunk_overlap)
+                else:
+                    # Legacy behavior: one row per document, truncated at MAX_CONTENT_LENGTH.
+                    pieces = [clean_content[:MAX_CONTENT_LENGTH]]
+
+                chunk_count = len(pieces)
+                for chunk_index, piece in enumerate(pieces):
+                    embed_text = piece[:MAX_CONTENT_LENGTH]
+                    try:
+                        embedding = embedder.embed(embed_text)
+                    except Exception as e:
+                        print(f"[red]Failed to embed {file_path} (chunk {chunk_index}): {e}[/red]")
+                        failed_files.append((file_path, str(e)))
+                        continue
+
+                    metadata_dict = {"size": len(content), "file_type": file_ext}
+                    if chunk_size > 0:
+                        metadata_dict["chunk_index"] = chunk_index
+                        metadata_dict["chunk_count"] = chunk_count
+                    metadata = json.dumps(metadata_dict)
+                    batch.append((file_path, piece, content_hash, embedding, metadata))
+
+                    if len(batch) >= BATCH_SIZE:
+                        backend.insert_documents(conn, batch)
+                        count += len(batch)
+                        print(f"Ingested {count} chunks...")
+                        batch = []
 
             # Insert remaining documents
             if batch:

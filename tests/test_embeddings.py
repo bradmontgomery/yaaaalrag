@@ -168,6 +168,35 @@ class TestTfidfEmbedder:
         assert embed1 != embed2
 
 
+class TestTfidfMaxFeatures:
+    """Test configurable TF-IDF vocabulary size."""
+
+    def test_default_max_features_is_384(self):
+        embedder = TfidfEmbedder()
+        assert embedder.dimension == 384
+
+    def test_custom_max_features(self):
+        embedder = TfidfEmbedder(max_features=2048)
+        assert embedder.dimension == 2048
+        documents = [f"document {i} with various content and words for indexing" for i in range(100)]
+        embedder.fit(documents)
+        assert embedder._vectorizer.max_features == 2048
+
+        embedding = embedder.embed("hello world")
+        assert len(embedding) == 2048
+
+    def test_custom_max_features_persists_through_save_load(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            embedder = TfidfEmbedder(max_features=512)
+            embedder.fit(["hello world"] * 10)
+
+            save_path = Path(tmpdir) / "embedder.pkl"
+            embedder.save(save_path)
+
+            loaded = TfidfEmbedder.load(save_path)
+            assert loaded.dimension == 512
+
+
 class TestGetEmbedderFactory:
     """Test the get_embedder factory function."""
 

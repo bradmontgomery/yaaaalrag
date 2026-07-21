@@ -12,10 +12,20 @@ class TfidfEmbedder:
     Uses scikit-learn's TfidfVectorizer for offline embedding generation.
     """
 
-    def __init__(self) -> None:
-        """Initialize TF-IDF embedder."""
+    def __init__(self, max_features: int = 384) -> None:
+        """Initialize TF-IDF embedder.
+
+        Args:
+            max_features: Maximum vocabulary size, which also determines the
+                output vector dimension (padded with zeros if the fitted
+                vocabulary is smaller). Larger values reduce vocabulary
+                collisions on bigger corpora at the cost of a wider vector
+                column. Changing this value changes the vector dimension, so
+                switching it on an existing database requires a reset
+                (see `reset-db --recreate`).
+        """
         self._vectorizer: TfidfVectorizer | None = None
-        self._dimension: int = 384
+        self._dimension: int = max_features
 
     @property
     def dimension(self) -> int:

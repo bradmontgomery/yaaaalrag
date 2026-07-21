@@ -15,6 +15,7 @@ def mock_config():
     """Mock configuration object."""
     config = MagicMock()
     config.db_connection = "dbname=test_db user=test"
+    config.vector_index = "none"
     return config
 
 
@@ -44,7 +45,7 @@ def test_connect(mock_connect, backend):
 
 @patch("yaaaalrag.backends.postgresql.psycopg2.connect")
 def test_setup_database(mock_connect, backend):
-    """Test database setup creates tables and indexes."""
+    """Test database setup creates tables, lexical index, and embedder_info table."""
     mock_conn = MagicMock()
     mock_cur = MagicMock()
     mock_connect.return_value = mock_conn
@@ -63,7 +64,44 @@ def test_setup_database(mock_connect, backend):
     assert any("CREATE EXTENSION IF NOT EXISTS vector" in sql for sql in executed_sql)
     assert any("CREATE TABLE IF NOT EXISTS documents" in sql for sql in executed_sql)
     assert any("vector(384)" in sql for sql in executed_sql)
+    # vector_index=none (default): no ANN index is created, exact scan is used
+    assert not any("CREATE INDEX IF NOT EXISTS documents_embedding_idx" in sql for sql in executed_sql)
+    # Lexical (GIN) index and embedder identity table are always created
+    assert any("documents_content_tsv_idx" in sql for sql in executed_sql)
+    assert any("CREATE TABLE IF NOT EXISTS embedder_info" in sql for sql in executed_sql)
+
+
+@patch("yaaaalrag.backends.postgresql.psycopg2.connect")
+def test_setup_database_with_ivfflat_index(mock_connect, backend, mock_config):
+    """Test that vector_index='ivfflat' creates an ivfflat index sized from row count."""
+    mock_config.vector_index = "ivfflat"
+    mock_conn = MagicMock()
+    mock_cur = MagicMock()
+    mock_connect.return_value = mock_conn
+    mock_conn.cursor.return_value = mock_cur
+    mock_cur.fetchone.side_effect = [(None,), (4300,)]  # db-exists check, then row count
+
+    backend.setup_database(384)
+
+    executed_sql = [call[0][0] for call in mock_cur.execute.call_args_list]
     assert any("CREATE INDEX IF NOT EXISTS documents_embedding_idx" in sql for sql in executed_sql)
+    assert any("lists = 4" in sql for sql in executed_sql)
+
+
+@patch("yaaaalrag.backends.postgresql.psycopg2.connect")
+def test_setup_database_ivfflat_skipped_on_empty_table(mock_connect, backend, mock_config):
+    """Test that ivfflat index creation is skipped when the documents table is empty."""
+    mock_config.vector_index = "ivfflat"
+    mock_conn = MagicMock()
+    mock_cur = MagicMock()
+    mock_connect.return_value = mock_conn
+    mock_conn.cursor.return_value = mock_cur
+    mock_cur.fetchone.side_effect = [(None,), (0,)]  # db-exists check, then empty row count
+
+    backend.setup_database(384)
+
+    executed_sql = [call[0][0] for call in mock_cur.execute.call_args_list]
+    assert not any("CREATE INDEX IF NOT EXISTS documents_embedding_idx" in sql for sql in executed_sql)
 
 
 def test_setup_database_invalid_dimension(backend):
@@ -175,3 +213,85 @@ def test_close(backend):
     mock_conn = MagicMock()
     backend.close(mock_conn)
     mock_conn.close.assert_called_once()
+
+
+def test_search_lexical(backend):
+    """Test lexical (full-text) search."""
+    mock_conn = MagicMock()
+    mock_cur = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+    mock_cur.fetchall.return_value = [
+        ("/path/1.md", "content about cats", 0.5),
+        ("/path/2.md", "content about dogs", 0.3),
+    ]
+
+    results = backend.search_lexical(mock_conn, "cats", 2)
+
+    assert results == [("/path/1.md", "content about cats", 0.5), ("/path/2.md", "content about dogs", 0.3)]
+    executed_sql = mock_cur.execute.call_args[0][0]
+    assert "plainto_tsquery" in executed_sql
+    assert "ts_rank" in executed_sql
+
+
+def test_truncate_documents(backend):
+    """Test truncating the documents table."""
+    mock_conn = MagicMock()
+    mock_cur = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+
+    backend.truncate_documents(mock_conn)
+
+    executed_sql = mock_cur.execute.call_args[0][0]
+    assert "TRUNCATE" in executed_sql
+    mock_conn.commit.assert_called_once()
+
+
+def test_get_embedder_info_none(backend):
+    """Test get_embedder_info returns None when unset."""
+    mock_conn = MagicMock()
+    mock_cur = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+    mock_cur.fetchone.return_value = None
+
+    assert backend.get_embedder_info(mock_conn) is None
+
+
+def test_get_embedder_info_present(backend):
+    """Test get_embedder_info returns the recorded identity."""
+    mock_conn = MagicMock()
+    mock_cur = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+    mock_cur.fetchone.return_value = ("sbert", "all-MiniLM-L6-v2", 384)
+
+    info = backend.get_embedder_info(mock_conn)
+
+    assert info == {"embedder": "sbert", "model": "all-MiniLM-L6-v2", "dimension": 384}
+
+
+def test_set_embedder_info(backend):
+    """Test set_embedder_info upserts the identity row."""
+    mock_conn = MagicMock()
+    mock_cur = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+
+    backend.set_embedder_info(mock_conn, {"embedder": "tfidf", "model": "tfidf", "dimension": 384})
+
+    executed_sql = mock_cur.execute.call_args[0][0]
+    assert "INSERT INTO embedder_info" in executed_sql
+    assert "ON CONFLICT" in executed_sql
+    mock_conn.commit.assert_called_once()
+
+
+def test_set_embedder_info_degrades_gracefully_on_missing_table(backend):
+    """A pre-existing DB without the embedder_info table (predates this feature)
+    must not crash ingestion — set_embedder_info should warn and no-op."""
+    mock_conn = MagicMock()
+    mock_cur = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cur
+    mock_cur.execute.side_effect = Exception('relation "embedder_info" does not exist')
+
+    # Should not raise
+    backend.set_embedder_info(mock_conn, {"embedder": "tfidf", "model": "tfidf", "dimension": 384})
+
+    mock_conn.rollback.assert_called_once()
+    mock_conn.commit.assert_not_called()

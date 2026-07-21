@@ -113,6 +113,15 @@ By default, YAAAALRAG uses SQLite with no external dependencies required.
    - `ollama_base_url = http://127.0.0.1:11434`
    - `ollama_timeout = 30` (timeout in seconds)
 
+   *TF-IDF vocabulary size:*
+   TF-IDF stays fully supported alongside sbert/Ollama — it's not going away, just not the
+   best default for larger corpora. Its vocabulary size (and vector dimension) is configurable:
+   ```ini
+   [embedding]
+   model = tfidf
+   tfidf_max_features = 384  # raise for larger corpora; see "Notes on embedding" below
+   ```
+
 4. **Ingest your notes:**
    ```bash
    uv run ingest-notes
@@ -199,18 +208,71 @@ vector_quantization = int8  # or 'binary'
 
 ## How it works
 
-- Documents are extracted to plain text and embedded using TF-IDF (default), sentence-transformers, or Ollama
+- Documents are extracted to plain text, chunked, and embedded using TF-IDF (default), sentence-transformers, or Ollama
 - Stored in SQLite with sqlite-vec (default) or PostgreSQL with pgvector
 - Supports multiple file formats: Markdown, plain text, HTML, PDF, MS Office, and OpenDocument
-- The MCP server provides a `search_notes` tool for semantic search
-- Only relevant snippets are loaded into context, not entire files
+- The MCP server provides a `search_notes` tool combining dense (vector) and lexical (BM25-style) search
+- Only relevant chunks are loaded into context, not entire files
 - Everything runs completely offline - no external API calls
 
 ### Notes on embedding
 
-Uses TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings via `scikit-learn` by default. This is keyword-based rather than semantic, but it's fast, reliable, and works entirely offline.
+Uses TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings via `scikit-learn` by default. This is keyword-based rather than semantic, but it's fast, reliable, and works entirely offline. TF-IDF's vocabulary size defaults to 384 features, which keeps vectors small but can cause collisions on larger corpora — raise `tfidf_max_features` in `config.ini` if searches feel imprecise on a few thousand+ documents (changing it requires `reset-db --recreate`, since it changes the vector width).
 
-For true semantic search, you can configure **sentence-transformers** (`model = sbert`) which provides high-quality embeddings that run fully offline (after initial model download). Alternatively, use **Ollama** for semantic embeddings using local LLMs.
+For true semantic search, you can configure **sentence-transformers** (`model = sbert`) which provides high-quality embeddings that run fully offline (after initial model download). The recommended default model is `all-MiniLM-L6-v2` — it's fast and symmetric (no separate query-embedding prefix needed). Alternatively, use **Ollama** for semantic embeddings using local LLMs.
+
+TF-IDF and sbert are not interchangeable mid-database: see "Switching embedders" below.
+
+### Chunking
+
+Long documents are split into smaller chunks before embedding, so a match anywhere in a document is retrievable. Without chunking, embedders silently truncate long input — `all-MiniLM-L6-v2`, for example, only sees the first ~256 tokens (~1000 characters) of whatever it's given.
+
+Chunk size and overlap are configurable in `config.ini` (`[ingestion] chunk_size` / `chunk_overlap`), measured in **characters, not tokens** (there's no tokenizer dependency):
+
+```ini
+[ingestion]
+chunk_size = 1000    # 0 disables chunking (legacy: one row per document)
+chunk_overlap = 100
+```
+
+Chunking splits on markdown headings first, then paragraph boundaries, packing content up to `chunk_size` characters with `chunk_overlap` characters of trailing context carried into the next chunk. Each chunk is stored and embedded as its own row, sharing the source file's path and content hash.
+
+Enabling chunking on an existing SQLite database requires `reset-db --recreate` first (see below) — the schema needs to allow multiple rows per file.
+
+### Vector index tuning (PostgreSQL)
+
+At the scale of most personal/small-team note collections (up to ~100K chunks), an exact sequential scan over the vectors is fast and has perfect recall — no ANN index needed. This is the default (`vector_index = none`).
+
+If your corpus grows large enough that scans become slow, opt into an IVFFlat index:
+```ini
+[database]
+vector_index = ivfflat
+```
+The index's `lists` parameter is computed automatically from the current row count (`lists ≈ rows / 1000`) at `setup-db`/`reset-db --recreate` time — run one of those again after a large ingestion to keep it well-tuned.
+
+### Hybrid (BM25 + dense) search
+
+By default, `search_notes` combines vector similarity search with lexical full-text search (PostgreSQL's `tsvector`/GIN, or SQLite's FTS5 when available), merging the two ranked lists with Reciprocal Rank Fusion. This helps a lot with exact-term queries — ticker symbols, codenames, acronyms — that pure dense embeddings can miss.
+
+Disable it to fall back to dense-only search:
+```ini
+[retrieval]
+hybrid_search = false
+```
+
+On SQLite, hybrid search silently degrades to dense-only if the local `sqlite3` build lacks FTS5 support.
+
+### Switching embedders / resetting the database
+
+Ingestion tracks changes by content hash, which doesn't change when you switch embedders (e.g. `tfidf` → `sbert`) or raise `tfidf_max_features`. Without a reset, `ingest-notes` refuses to proceed if it detects the database already holds vectors from a different embedder — mixing vector spaces would make similarity scores meaningless. Use `reset-db`:
+
+```bash
+uv run reset-db --truncate     # same embedder/schema, clean re-ingest (default)
+uv run reset-db --recreate     # embedder/dimension change, or a schema change (e.g. enabling chunking)
+uv run reset-db --recreate -y  # skip the confirmation prompt
+```
+
+Both modes also delete the local embedder artifact (`~/.yaaaalrag/vectorizer.pkl` or the sbert config) by default; pass `--keep-vectorizer` to preserve it. After resetting, run `ingest-notes` again to repopulate the store.
 
 ### Incremental Ingestion
 
@@ -224,8 +286,12 @@ Unchanged files are skipped, making re-ingestion significantly faster.
 ## Project Structure
 
 - `yaaaalrag/backends/` - Database backend abstraction (SQLite, PostgreSQL)
+- `yaaaalrag/embeddings/` - Pluggable embedders (TF-IDF, sentence-transformers, Ollama)
+- `yaaaalrag/chunking.py` - Document chunking for ingestion
+- `yaaaalrag/retrieval.py` - Reciprocal Rank Fusion for hybrid search
 - `yaaaalrag/setup_db.py` - Database initialization
 - `yaaaalrag/ingest_notes.py` - Document ingestion and embedding
+- `yaaaalrag/reset_db.py` - Truncate/recreate the documents store
 - `yaaaalrag/server.py` - MCP server implementation
 - `yaaaalrag/extractors/` - Pluggable text extraction for multiple file formats
 - `config.ini.example` - Configuration template
@@ -253,7 +319,9 @@ Unchanged files are skipped, making re-ingestion significantly faster.
 - PostgreSQL: `psql notes_rag -c "SELECT COUNT(*) FROM documents;"`
 - Check that paths in `config.ini` are correct and contain supported files
 
+**"Embedder mismatch" error from `ingest-notes` or `search_notes`:**
+- The database holds vectors from a different embedder/model than the one currently configured. Run `uv run reset-db --recreate` (or `--truncate` if you're reverting to the same embedder you started with), then `uv run ingest-notes` again.
+
 ## Potential future improvements
 
-- Chunk large documents before embedding
 - Add metadata filtering (by date, directory, tags)

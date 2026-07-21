@@ -17,18 +17,43 @@ vector_quantization = none
 # Uncomment and configure if using PostgreSQL:
 # connection = dbname=notes_rag user=YOUR_USERNAME
 
+# Vector (ANN) index for PostgreSQL similarity search.
+# Options: none (default), ivfflat
+# none: exact sequential scan. Fast with perfect recall below ~100K rows/chunks
+#   — recommended for most personal/small-team note collections.
+# ivfflat: approximate index, sized automatically from row count
+#   (lists ~= rows / 1000). Consider this only once your corpus is large
+#   enough that a sequential scan is measurably slow.
+vector_index = none
+
 [embedding]
-# Embedding model to use: tfidf, ollama, or sbert (sentence-transformers)
+# Embedding model to use: tfidf (default), ollama, or sbert (sentence-transformers)
+# tfidf: keyword-based, offline, no model download. Good baseline, weaker on
+#   semantic/paraphrase queries.
+# sbert: true semantic search via sentence-transformers, fully offline after
+#   the first model download. Recommended default model: all-MiniLM-L6-v2
+#   (see sbert_model below). Install with: pip install yaaaalrag[sbert]
+# ollama: semantic search via a local Ollama model/server.
 model = tfidf
 # Path to save/load the fitted embedder (relative to ~/.yaaaalrag/)
 vectorizer_path = vectorizer.pkl
+
+# TF-IDF vocabulary size (only used if model = tfidf). This also sets the
+# stored vector's dimension. The default of 384 is intentionally small so it
+# fits alongside sbert's default dimension, but it's lossy on larger corpora
+# (many documents collide into near-identical vectors). Raise it for bigger
+# note collections. Changing this value changes the vector width, so it
+# requires 'reset-db --recreate' before re-ingesting.
+tfidf_max_features = 384
 
 # Ollama configuration (only needed if model = ollama)
 # ollama_model = embeddinggemma:latest
 # ollama_base_url = http://127.0.0.1:11434
 # ollama_timeout = 30
 
-# Sentence-transformers configuration (only needed if model = sbert)
+# Sentence-transformers configuration (only needed if model = sbert).
+# all-MiniLM-L6-v2 is the recommended default: fast, fully offline after
+# download, and symmetric (no separate query-embedding prefix needed).
 # sbert_model = all-MiniLM-L6-v2
 
 [ingestion]
@@ -47,6 +72,38 @@ directories =
 #   pip install yaaaalrag[odf]         # .odt, .ods, .odp
 #   pip install yaaaalrag[all-formats] # all of the above
 extensions = .md, .txt
+
+# Document chunking. Long documents are split into smaller pieces before
+# embedding, so a match anywhere in a document is retrievable — without
+# chunking, embedders silently truncate long input (e.g. SBERT's
+# all-MiniLM-L6-v2 only sees the first ~256 tokens / ~1000 characters).
+#
+# chunk_size and chunk_overlap are measured in CHARACTERS, not tokens (no
+# tokenizer dependency is used) — ~1000 characters roughly approximates
+# SBERT's ~256-token limit.
+#
+# Set chunk_size = 0 to disable chunking entirely and go back to one row
+# per document (the pre-chunking behavior).
+#
+# Enabling/disabling chunking, or changing these values, changes what's
+# stored per row — re-ingest after changing (SQLite additionally needs
+# 'reset-db --recreate' the first time chunking is enabled, since the schema
+# changes to allow multiple rows per file).
+chunk_size = 1000
+chunk_overlap = 100
+
+[retrieval]
+# Hybrid search: combine dense (vector) similarity with lexical (BM25-style)
+# full-text search, merged via Reciprocal Rank Fusion (RRF). This helps a lot
+# with exact-term matches (ticker symbols, codenames, acronyms) that dense
+# embeddings alone can miss. Set to false to use dense-only search (the
+# original behavior).
+hybrid_search = true
+
+# RRF constant: higher values flatten the influence of rank position when
+# merging the dense and lexical result lists. 60 is the standard default from
+# the RRF literature; rarely needs changing.
+rrf_k = 60
 
 [mcp]
 server_name = notes-rag
