@@ -1,6 +1,6 @@
 [project]
 name = "yaaaalrag"
-version = "0.5.0"
+version = "0.6.0"
 description = "A locally running MCP for RAG-like information retreival."
 readme = "README.md"
 requires-python = ">=3.13"
@@ -47,6 +47,7 @@ dev = [
 [project.scripts]
 setup-db = "yaaaalrag.setup_db:main"
 ingest-notes = "yaaaalrag.ingest_notes:main"
+query-notes = "yaaaalrag.query_notes:main"
 mcp-server = "yaaaalrag.server:main"
 reset-db = "yaaaalrag.reset_db:main"
 
