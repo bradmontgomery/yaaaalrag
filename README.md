@@ -135,6 +135,12 @@ By default, YAAAALRAG uses SQLite with no external dependencies required.
 
 ## Usage
 
+There are two ways to search your ingested documents. Both run identical
+retrieval logic — same embedder, same hybrid search, same ranking — so they
+return the same results.
+
+### MCP server (primary)
+
 Once running, the MCP server provides a `search_notes` tool that performs semantic search across your ingested
 documents. Configure your MCP client to connect to this server.
 
@@ -149,6 +155,35 @@ Example MCP client configuration (for Claude Desktop):
     }
   }
 }
+```
+
+### `query-notes` CLI (fallback)
+
+For when MCP isn't an option — a quick search from a terminal, a shell script,
+or a coding agent that only has shell access:
+
+```bash
+uv run query-notes "search terms"
+uv run query-notes "search terms" --limit 10
+uv run query-notes "search terms" --config /path/to/config.ini
+```
+
+Options:
+
+- `--limit N` — number of results (default: 5)
+- `--config PATH` — alternate config file (default: `~/.yaaaalrag/config.ini`)
+
+Each result prints the source file path, a score, and the first 500 characters
+of the matching chunk. The score line is labeled `Score` under hybrid search
+(the default) and `Similarity` under dense-only search — see
+[Hybrid (BM25 + dense) search](#hybrid-bm25--dense-search) for why the two
+aren't on the same scale.
+
+If you're on the PostgreSQL backend, the CLI needs the driver in the
+environment it runs in:
+
+```bash
+uv run --extra postgresql query-notes "search terms"
 ```
 
 ## Claude Code Plugin
@@ -211,7 +246,7 @@ vector_quantization = int8  # or 'binary'
 - Documents are extracted to plain text, chunked, and embedded using TF-IDF (default), sentence-transformers, or Ollama
 - Stored in SQLite with sqlite-vec (default) or PostgreSQL with pgvector
 - Supports multiple file formats: Markdown, plain text, HTML, PDF, MS Office, and OpenDocument
-- The MCP server provides a `search_notes` tool combining dense (vector) and lexical (BM25-style) search
+- Searchable through the MCP server's `search_notes` tool or the `query-notes` CLI, both combining dense (vector) and lexical (BM25-style) search
 - Only relevant chunks are loaded into context, not entire files
 - Everything runs completely offline - no external API calls
 
@@ -288,11 +323,13 @@ Unchanged files are skipped, making re-ingestion significantly faster.
 - `yaaaalrag/backends/` - Database backend abstraction (SQLite, PostgreSQL)
 - `yaaaalrag/embeddings/` - Pluggable embedders (TF-IDF, sentence-transformers, Ollama)
 - `yaaaalrag/chunking.py` - Document chunking for ingestion
+- `yaaaalrag/config.py` - Configuration loading and defaults
 - `yaaaalrag/retrieval.py` - Reciprocal Rank Fusion for hybrid search
 - `yaaaalrag/setup_db.py` - Database initialization
 - `yaaaalrag/ingest_notes.py` - Document ingestion and embedding
 - `yaaaalrag/reset_db.py` - Truncate/recreate the documents store
 - `yaaaalrag/server.py` - MCP server implementation
+- `yaaaalrag/query_notes.py` - Standalone CLI for searching without MCP
 - `yaaaalrag/extractors/` - Pluggable text extraction for multiple file formats
 - `config.ini.example` - Configuration template
 - `~/.yaaaalrag/config.ini` - User configuration (created by setup-db)
@@ -304,6 +341,10 @@ Unchanged files are skipped, making re-ingestion significantly faster.
 **SQLite database locked:**
 - Ensure no other process is accessing `~/.yaaaalrag/notes.db`
 - SQLite allows multiple readers but only one writer at a time
+
+**"PostgreSQL backend requires psycopg2 to be installed":**
+- The PostgreSQL driver isn't present in the environment you're running from. Install it with `uv pip install yaaaalrag[postgresql]`, or run the command with the extra: `uv run --extra postgresql query-notes "..."`
+- The SQLite backend (the default) needs no extra driver
 
 **Database connection errors (PostgreSQL):**
 - Verify PostgreSQL is running: `sudo systemctl status postgresql`
