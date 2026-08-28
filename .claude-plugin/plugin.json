@@ -1,7 +1,7 @@
 {
   "name": "yaaaalrag",
   "description": "Local-first RAG: semantic search over your documents using PostgreSQL + pgvector",
-  "version": "0.3.0",
+  "version": "0.6.0",
   "author": {
     "name": "Brad Montgomery",
     "url": "https://github.com/bradmontgomery"
