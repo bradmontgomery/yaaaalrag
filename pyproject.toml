@@ -120,3 +120,8 @@ omit = ["yaaaalrag/__main__.py"]
 show_missing = true
 skip_covered = true
 exclude_also = ["if TYPE_CHECKING:", "^\\s*\\.\\.\\.$"]
+
+[tool.uv]
+# Some other builds of Python, such as the python.org installer for macOS, lack the SQLite
+# extension support that sqlite-vec needs
+python-preference = "only-managed"
