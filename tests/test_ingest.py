@@ -1,291 +1,300 @@
-import json
-from unittest.mock import MagicMock, patch
+"""Ingestion tests, using real files and a real SQLite index."""
+
+import subprocess
 
 import pytest
 
-from yaaaalrag import ingest_notes
+from yaaaalrag.backends.sqlite import SQLiteBackend
+from yaaaalrag.embeddings import TfidfEmbedder
+from yaaaalrag.errors import IndexMismatchError, IndexNotReadyError, IngestError
+from yaaaalrag.search import Searcher
 
 
-@pytest.fixture
-def mock_db_connection():
-    with patch("psycopg2.connect") as mock_connect:
-        mock_conn = MagicMock()
-        mock_connect.return_value = mock_conn
-        yield mock_conn
+def vectors(project):
+    """Return each indexed file's stored vector."""
+    conn = SQLiteBackend(project.config).connect()
+    rows = conn.execute("SELECT d.file_path, v.embedding FROM vec_documents v JOIN documents d ON d.id = v.rowid")
+    result = dict(rows.fetchall())
+    conn.close()
+    return result
 
 
-@pytest.fixture
-def mock_embedder():
-    with patch("yaaaalrag.ingest_notes.get_embedder") as mock_get:
-        mock_instance = MagicMock()
-        mock_instance.dimension = 384
-        mock_instance.embed.return_value = [0.1] * 384
-        mock_get.return_value.return_value = mock_instance
-        yield mock_instance
+def test_add_modify_and_delete(project):
+    result = project.ingest()
+    assert (result.added, result.modified, result.deleted) == (2, 0, 0)
+    assert project.search("sourdough") == ["bread.md"]
+
+    project.write("bread.md", "# Pasta\nRolling fresh tagliatelle")
+    (project.notes / "aws.md").unlink()
+    project.write("gcp.md", "# GCP\nRunning things on google cloud")
+    result = project.ingest()
+
+    assert (result.added, result.modified, result.deleted) == (1, 1, 1)
+    assert project.indexed() == {"bread.md", "gcp.md"}
+    assert project.search("tagliatelle") == ["bread.md"]
+    assert project.search("sourdough") == []
 
 
-@pytest.fixture
-def mock_config():
-    with patch("yaaaalrag.ingest_notes.config") as mock_cfg:
-        mock_cfg.db_connection = "dbname=test"
-        mock_cfg.backend_type = "postgresql"
-        mock_cfg.ingestion_directories = ["/tmp/notes"]
-        mock_cfg.ingestion_extensions = [".md", ".txt"]
-        mock_cfg.embedder_model = "tfidf"
-        mock_cfg.embedder_path = "/tmp/vectorizer.pkl"
-        mock_cfg.ollama_model = ""
-        mock_cfg.sbert_model = "all-MiniLM-L6-v2"
-        mock_cfg.tfidf_max_features = 384
-        mock_cfg.chunk_size = 0
-        mock_cfg.chunk_overlap = 0
-        yield mock_cfg
+def test_unchanged_files_are_not_reindexed(project):
+    project.ingest()
+    before = vectors(project)
+    assert not project.ingest().changed
+    assert vectors(project) == before
 
 
-def test_compute_file_hash():
-    content = "Hello world"
-    # echo -n "Hello world" | sha256sum
-    expected = "64ec88ca00b268e5ba1a35678a1b5316d212f4f366b2477232534a8aeca37f3c"
-    assert ingest_notes.compute_file_hash(content) == expected
+# Bug 1: refitting TF-IDF used to leave existing vectors in the old vocabulary
+def test_every_vector_matches_the_saved_embedder_after_an_incremental_ingest(project):
+    project.ingest()
+    project.write("animals.md", "aardvark badger capybara dingo elephant")
+    project.ingest()
+
+    embedder = TfidfEmbedder.load(project.config.embedder_path)
+    backend = SQLiteBackend(project.config)
+    conn = backend.connect()
+    for path, stored in vectors(project).items():
+        [chunk] = backend.get_chunks(conn, path)
+        assert stored == backend._encode(embedder.embed_many([chunk.content])[0])
+    conn.close()
 
 
-def test_document_generator_finds_multiple_extensions(tmp_path):
-    """Test that document_generator discovers files of multiple extensions."""
-    md_file = tmp_path / "notes.md"
-    md_file.write_text("# Markdown", encoding="utf-8")
-    txt_file = tmp_path / "notes.txt"
-    txt_file.write_text("Plain text", encoding="utf-8")
-    # This should be ignored
-    py_file = tmp_path / "script.py"
-    py_file.write_text("print('hello')", encoding="utf-8")
-
-    results = list(ingest_notes.document_generator([str(tmp_path)], extensions=[".md", ".txt"]))
-    paths = {str(r[0]) for r in results}
-    assert str(md_file) in paths
-    assert str(txt_file) in paths
-    assert str(py_file) not in paths
+# Bug 2: an unmounted drive or unreadable file used to look like a deletion
+def test_missing_directory_aborts_without_touching_the_index(project):
+    project.ingest()
+    project.notes.rename(project.root / "elsewhere")
+    with pytest.raises(IngestError, match="Directory not found"):
+        project.ingest()
+    assert project.indexed() == {"aws.md", "bread.md"}
 
 
-def test_document_generator_skips_hidden_files(tmp_path):
-    """Test that hidden files are skipped."""
-    hidden = tmp_path / ".hidden.md"
-    hidden.write_text("secret", encoding="utf-8")
-    visible = tmp_path / "visible.md"
-    visible.write_text("public", encoding="utf-8")
-
-    results = list(ingest_notes.document_generator([str(tmp_path)], extensions=[".md"]))
-    paths = {str(r[0]) for r in results}
-    assert str(visible) in paths
-    assert str(hidden) not in paths
+def test_no_directories_aborts_without_touching_the_index(project):
+    project.ingest()
+    project.configure(ingestion="directories =")
+    with pytest.raises(IngestError, match="No directories"):
+        project.ingest()
+    assert project.indexed() == {"aws.md", "bread.md"}
 
 
-def test_document_generator_skips_extraction_errors(tmp_path):
-    """Test that files with extraction errors are skipped with a warning."""
-    # Create a file that will cause a UnicodeDecodeError via the TextExtractor
-    bad_file = tmp_path / "bad.txt"
-    bad_file.write_bytes(b"\x80\x81\x82\x83")
-    good_file = tmp_path / "good.txt"
-    good_file.write_text("good content", encoding="utf-8")
+def test_emptying_the_index_needs_permission(project):
+    project.ingest()
+    for note in project.notes.iterdir():
+        note.unlink()
 
-    results = list(ingest_notes.document_generator([str(tmp_path)], extensions=[".txt"]))
-    paths = {str(r[0]) for r in results}
-    assert str(good_file) in paths
-    assert str(bad_file) not in paths
+    with pytest.raises(IngestError, match="--allow-empty"):
+        project.ingest()
+    assert project.indexed() == {"aws.md", "bread.md"}
 
-
-def test_get_existing_hashes_delegates_to_backend():
-    backend = MagicMock()
-    backend.get_existing_hashes.return_value = {"/path/to/file1.md": "hash1"}
-
-    hashes = ingest_notes.get_existing_hashes(backend, "conn")
-
-    assert hashes == {"/path/to/file1.md": "hash1"}
-    backend.get_existing_hashes.assert_called_once_with("conn")
+    assert project.ingest(allow_empty=True).deleted == 2
+    assert project.indexed() == set()
+    with pytest.raises(IndexNotReadyError, match="empty"):
+        project.search("bread")
 
 
-@patch("yaaaalrag.ingest_notes.document_generator")
-@patch("yaaaalrag.ingest_notes.content_generator")
-def test_main_incremental_no_changes(mock_content_gen, mock_doc_gen, mock_db_connection, mock_embedder, mock_config):
-    # Setup existing hashes
-    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
-    mock_cur.fetchall.return_value = [("/tmp/notes/file1.md", "hash1")]
-    mock_cur.fetchone.return_value = None  # no recorded embedder identity yet
-
-    # Setup document generator to return same file with same hash
-    mock_doc_gen.return_value = [("/tmp/notes/file1.md", "content", "hash1")]
-
-    # Setup content generator for fitting
-    mock_content_gen.return_value = iter(["content"])
-
-    ingest_notes.main()
-
-    # Should fit embedder
-    mock_embedder.fit.assert_called_once()
-
-    # Should not delete anything
-    # Call args list for execute should not contain DELETE or INSERT
-    for call in mock_cur.execute.call_args_list:
-        query = call[0][0]
-        assert "DELETE" not in query
-        assert "INSERT" not in query
+def test_ingesting_nothing_into_an_empty_index_is_fine(project):
+    for note in project.notes.iterdir():
+        note.unlink()
+    assert not project.ingest().changed
 
 
-@patch("yaaaalrag.ingest_notes.document_generator")
-@patch("yaaaalrag.ingest_notes.content_generator")
-def test_main_incremental_new_file(mock_content_gen, mock_doc_gen, mock_db_connection, mock_embedder, mock_config):
-    # Empty DB
-    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
-    mock_cur.fetchall.return_value = []
-    mock_cur.fetchone.return_value = None  # no recorded embedder identity yet
+def test_unreadable_files_keep_their_indexed_content(project):
+    project.ingest()
+    (project.notes / "bread.md").write_bytes(b"\xff\xfe broken \x80")
+    project.write("new.md", "something about zebras")
 
-    # Mock encoding for execute_values
-    mock_cur.connection.encoding = "UTF8"
+    result = project.ingest()
 
-    # New file
-    mock_doc_gen.return_value = [("/tmp/notes/new.md", "new content", "newhash")]
-    mock_content_gen.return_value = iter(["new content"])
-
-    # Let's mock it in the module
-    with patch("psycopg2.extras.execute_values") as mock_execute_values:
-        ingest_notes.main()
-        assert mock_execute_values.called
-        args = mock_execute_values.call_args
-        query = args[0][1]  # second arg is sql
-        assert "INSERT INTO documents" in query
+    assert (result.added, result.deleted) == (1, 0)
+    assert project.search("sourdough") == ["bread.md"]
 
 
-@patch("yaaaalrag.ingest_notes.document_generator")
-@patch("yaaaalrag.ingest_notes.content_generator")
-def test_main_incremental_modified_file(mock_content_gen, mock_doc_gen, mock_db_connection, mock_embedder, mock_config):
-    # DB has old version
-    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
-    mock_cur.fetchall.return_value = [("/tmp/notes/file.md", "oldhash")]
-    mock_cur.fetchone.return_value = None  # no recorded embedder identity yet
-
-    # Mock encoding for execute_values
-    mock_cur.connection.encoding = "UTF8"
-
-    # Disk has new version
-    mock_doc_gen.return_value = [("/tmp/notes/file.md", "new content", "newhash")]
-    mock_content_gen.return_value = iter(["new content"])
-
-    with patch("psycopg2.extras.execute_values") as mock_execute_values:
-        ingest_notes.main()
-
-        # Should delete old
-        delete_called = False
-        for call in mock_cur.execute.call_args_list:
-            if "DELETE FROM documents" in call[0][0]:
-                delete_called = True
-                break
-        assert delete_called
-
-        # Should insert new
-        assert mock_execute_values.called
-        assert "INSERT INTO documents" in mock_execute_values.call_args[0][1]
+def test_files_in_unreadable_directories_keep_their_indexed_content(project):
+    project.write("private/diary.md", "dear diary")
+    project.ingest()
+    (project.notes / "private").chmod(0)
+    try:
+        assert not project.ingest().changed
+    finally:
+        (project.notes / "private").chmod(0o700)
+    assert "diary.md" in project.indexed()
 
 
-@patch("yaaaalrag.ingest_notes.document_generator")
-@patch("yaaaalrag.ingest_notes.content_generator")
-def test_main_incremental_deleted_file(mock_content_gen, mock_doc_gen, mock_db_connection, mock_embedder, mock_config):
-    # DB has file
-    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
-    mock_cur.fetchall.return_value = [("/tmp/notes/deleted.md", "hash")]
-    mock_cur.fetchone.return_value = None  # no recorded embedder identity yet
+# Bug 3: a crash or failure midway used to leave files partly indexed for good
+def test_crash_during_a_rebuild_keeps_the_old_index(project, monkeypatch):
+    project.ingest()
+    project.write("new.md", "something about zebras")
+    real_embed, calls = TfidfEmbedder.embed_many, []
 
-    # Disk is empty
-    mock_doc_gen.return_value = []
-    mock_content_gen.return_value = iter([])
+    def crash_on_second_call(self, texts):
+        calls.append(texts)
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        return real_embed(self, texts)
 
-    ingest_notes.main()
+    with monkeypatch.context() as patch:
+        patch.setattr(TfidfEmbedder, "embed_many", crash_on_second_call)
+        with pytest.raises(KeyboardInterrupt):
+            project.ingest()
 
-    # Should delete file
-    delete_called = False
-    for call in mock_cur.execute.call_args_list:
-        if "DELETE FROM documents" in call[0][0]:
-            delete_called = True
-            break
-    assert delete_called
-
-
-@patch("yaaaalrag.ingest_notes.document_generator")
-@patch("yaaaalrag.ingest_notes.content_generator")
-def test_main_chunking_enabled_inserts_multiple_rows_per_file(
-    mock_content_gen, mock_doc_gen, mock_db_connection, mock_embedder, mock_config
-):
-    """When chunk_size > 0, a single large file should produce multiple document rows."""
-    mock_config.chunk_size = 50
-    mock_config.chunk_overlap = 5
-
-    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
-    mock_cur.fetchall.return_value = []
-    mock_cur.fetchone.return_value = None
-    mock_cur.connection.encoding = "UTF8"
-
-    long_content = "\n\n".join(f"Paragraph {i} with some filler words here." for i in range(20))
-    mock_doc_gen.return_value = [("/tmp/notes/big.md", long_content, "bighash")]
-    mock_content_gen.return_value = iter([long_content])
-
-    with patch("psycopg2.extras.execute_values") as mock_execute_values:
-        ingest_notes.main()
-
-        assert mock_execute_values.called
-        batch = mock_execute_values.call_args[0][2]
-        assert len(batch) > 1
-        # All chunks share the same file_path and content_hash
-        assert all(row[0] == "/tmp/notes/big.md" for row in batch)
-        assert all(row[2] == "bighash" for row in batch)
-        # Chunk metadata should be present
-        for row in batch:
-            metadata = json.loads(row[4])
-            assert "chunk_index" in metadata
-            assert "chunk_count" in metadata
+    assert project.search("sourdough") == ["bread.md"]
+    assert project.ingest().added == 1
+    assert project.search("zebras") == ["new.md"]
 
 
-@patch("yaaaalrag.ingest_notes.document_generator")
-@patch("yaaaalrag.ingest_notes.content_generator")
-def test_main_chunking_disabled_inserts_one_row_per_file(
-    mock_content_gen, mock_doc_gen, mock_db_connection, mock_embedder, mock_config
-):
-    """When chunk_size == 0 (default), one row per file is inserted with no chunk metadata."""
-    mock_config.chunk_size = 0
-    mock_config.chunk_overlap = 0
+def test_crash_before_the_embedder_is_saved_is_detected_and_repaired(project, monkeypatch):
+    project.ingest()
+    project.write("new.md", "something about zebras")
 
-    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
-    mock_cur.fetchall.return_value = []
-    mock_cur.fetchone.return_value = None
-    mock_cur.connection.encoding = "UTF8"
+    def crash(self, path):
+        raise KeyboardInterrupt
 
-    mock_doc_gen.return_value = [("/tmp/notes/small.md", "short content", "hash")]
-    mock_content_gen.return_value = iter(["short content"])
+    with monkeypatch.context() as patch:
+        patch.setattr(TfidfEmbedder, "save", crash)
+        with pytest.raises(KeyboardInterrupt):
+            project.ingest()
 
-    with patch("psycopg2.extras.execute_values") as mock_execute_values:
-        ingest_notes.main()
-
-        batch = mock_execute_values.call_args[0][2]
-        assert len(batch) == 1
-        metadata = json.loads(batch[0][4])
-        assert "chunk_index" not in metadata
+    with pytest.raises(IndexMismatchError, match="yaaaalrag ingest"):
+        project.search("zebras")
+    project.ingest()
+    assert project.search("zebras") == ["new.md"]
 
 
-@patch("yaaaalrag.ingest_notes.document_generator")
-@patch("yaaaalrag.ingest_notes.content_generator")
-def test_main_embedder_mismatch_aborts_ingestion(
-    mock_content_gen, mock_doc_gen, mock_db_connection, mock_embedder, mock_config
-):
-    """If the DB was ingested with a different embedder/model, main() must abort."""
-    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
-    mock_cur.fetchall.return_value = [("/tmp/notes/file.md", "hash")]
-    # Recorded identity differs from mock_config's "tfidf"
-    mock_cur.fetchone.return_value = ("sbert", "all-MiniLM-L6-v2", 384)
+def test_missing_embedder_file_is_rebuilt(project):
+    project.ingest()
+    project.config.embedder_path.unlink()
+    project.ingest()
+    assert project.search("sourdough") == ["bread.md"]
 
-    mock_doc_gen.return_value = [("/tmp/notes/file.md", "content", "hash")]
-    mock_content_gen.return_value = iter(["content"])
 
-    ingest_notes.main()
+def test_file_that_fails_to_embed_keeps_old_content_and_is_retried(semantic_project):
+    project, model = semantic_project
+    project.ingest()
+    project.write("bread.md", "POISON but also updated")
+    project.write("new.md", "a fine file")
+    model.fail_on = "POISON"
 
-    # Should not have fit the embedder or executed any DELETE/INSERT
-    mock_embedder.fit.assert_not_called()
-    for call in mock_cur.execute.call_args_list:
-        query = call[0][0]
-        assert "DELETE" not in query
-        assert "INSERT" not in query
+    result = project.ingest()
+
+    assert result.failed == 1
+    assert project.search("sourdough", 1) == ["bread.md"]
+    assert "new.md" in project.indexed()
+
+    model.fail_on = None
+    result = project.ingest()
+    assert (result.modified, result.failed) == (1, 0)
+
+
+def test_pretrained_embedders_only_embed_what_changed(semantic_project):
+    project, model = semantic_project
+    project.ingest()
+    model.embedded.clear()
+    project.write("new.md", "a fine file")
+    (project.notes / "aws.md").unlink()
+
+    result = project.ingest()
+
+    assert (result.added, result.deleted) == (1, 1)
+    assert model.embedded == ["a fine file"]
+    assert project.indexed() == {"bread.md", "new.md"}
+
+
+def test_model_with_a_different_dimension_is_refused(semantic_project):
+    project, model = semantic_project
+    model.letters = "abc"
+    with pytest.raises(IndexMismatchError, match="3-dimension"):
+        project.ingest()
+
+
+# Bug 7: settings that don't fit the index used to go unnoticed, or fail with a database error
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"embedding": "model = sbert"}, "Embedder mismatch"),
+        ({"embedding": "tfidf_max_features = 10"}, "384-dimension"),
+        ({"database": "vector_quantization = int8"}, "vector_quantization = none"),
+    ],
+)
+def test_changed_settings_are_refused(project, settings, message):
+    project.ingest()
+    project.configure(**settings)
+    with pytest.raises(IndexMismatchError, match=message):
+        project.ingest()
+    with pytest.raises(IndexMismatchError, match=message):
+        project.search("bread")
+
+
+def test_long_documents_are_chunked_and_searchable_throughout(project):
+    filler = "\n\n".join(f"Paragraph {i} is ordinary filler text." for i in range(500))
+    project.write("long.md", f"{filler}\n\nThe treasure is under the rhododendron.")
+    project.ingest()
+    hits = Searcher(project.config).search("rhododendron").hits
+    assert "treasure" in hits[0].content
+    assert len(hits[0].content) <= 1000
+
+
+def test_changing_chunk_settings_reindexes(project):
+    project.ingest()
+    project.configure(ingestion=f"directories =\n    {project.notes}\nchunk_size = 0")
+    assert project.ingest().modified == 2
+
+
+def test_documents_without_usable_words(project):
+    for note in project.notes.iterdir():
+        note.write_text("the and of")
+    with pytest.raises(IngestError, match="no words"):
+        project.ingest()
+
+
+def test_file_names_that_look_like_markup_are_handled(project):
+    path = project.write("[/red] notes [bold].md", "about penguins")  # the folder is named "["
+    project.ingest()
+    assert Searcher(project.config).search("penguins").hits[0].file_path == str(path)
+
+
+# Bug 13: ingest used to run 'git pull' without being asked
+class TestGitPull:
+    @pytest.fixture
+    def pulls(self, project, monkeypatch):
+        (project.notes / ".git").mkdir()
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append((command, kwargs))
+            return subprocess.CompletedProcess(command, self.returncode, "", "conflict")
+
+        self.returncode = 0
+        monkeypatch.setattr(subprocess, "run", run)
+        return calls
+
+    def enable(self, project):
+        project.configure(ingestion=f"directories =\n    {project.notes}\ngit_pull = true")
+
+    def test_is_off_by_default(self, project, pulls):
+        project.ingest()
+        assert pulls == []
+
+    def test_only_fast_forwards_and_never_prompts(self, project, pulls):
+        self.enable(project)
+        project.ingest()
+        [(command, kwargs)] = pulls
+        assert command == ["git", "pull", "--ff-only"]
+        assert kwargs["env"]["GIT_TERMINAL_PROMPT"] == "0"
+
+    def test_failure_is_only_a_warning(self, project, pulls, capsys):
+        self.enable(project)
+        self.returncode = 1
+        assert project.ingest().added == 2
+        assert "conflict" in capsys.readouterr().err
+
+    def test_timeout_is_only_a_warning(self, project, pulls, capsys, monkeypatch):
+        def time_out(command, **kwargs):
+            raise subprocess.TimeoutExpired(command, 60)
+
+        monkeypatch.setattr(subprocess, "run", time_out)
+        self.enable(project)
+        assert project.ingest().added == 2
+        assert "timed out" in capsys.readouterr().err
+
+    def test_plain_directories_are_left_alone(self, project, pulls):
+        (project.notes / ".git").rmdir()
+        self.enable(project)
+        project.ingest()
+        assert pulls == []

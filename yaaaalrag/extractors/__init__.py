@@ -81,17 +81,17 @@ def extract_text(file_path: Path) -> str:
 
 
 __all__ = [
+    "DocxExtractor",
     "ExtractionError",
     "Extractor",
     "HtmlExtractor",
-    "PdfExtractor",
-    "DocxExtractor",
-    "XlsxExtractor",
-    "PptxExtractor",
-    "OdtExtractor",
-    "OdsExtractor",
     "OdpExtractor",
+    "OdsExtractor",
+    "OdtExtractor",
+    "PdfExtractor",
+    "PptxExtractor",
     "TextExtractor",
+    "XlsxExtractor",
     "extract_text",
     "get_extractor",
     "supported_extensions",

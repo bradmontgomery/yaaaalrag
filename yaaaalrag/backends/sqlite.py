@@ -1,479 +1,278 @@
 """SQLite + sqlite-vec backend implementation."""
 
 import logging
-import struct
-from typing import Any
+import sqlite3
+from collections.abc import Iterable, Sequence
 
 import numpy as np
 import sqlite_vec
 
+from yaaaalrag.backends.base import Chunk, SearchHit, StoredChunk, validate_dimension
+from yaaaalrag.config import Config
+from yaaaalrag.errors import MissingDependencyError
+from yaaaalrag.index_info import SCHEMA_VERSION, IndexInfo, missing_index_error, outdated_index_error
+from yaaaalrag.retrieval import query_terms
+
 logger = logging.getLogger(__name__)
+
+# quantization -> (column type, SQL expression wrapping a bound vector)
+_VECTOR_COLUMNS = {
+    "none": ("float[{dim}] distance_metric=cosine", "?"),
+    "int8": ("int8[{dim}] distance_metric=cosine", "vec_int8(?)"),
+    "binary": ("bit[{dim}]", "vec_bit(?)"),  # bit columns always use hamming distance
+}
 
 
 class SQLiteBackend:
-    """SQLite backend using sqlite-vec extension."""
+    """SQLite backend using the sqlite-vec extension.
 
-    def __init__(self, config):
-        """Initialize SQLite backend.
+    `documents`, `vec_documents` and `documents_fts` are linked by rowid. Triggers keep the FTS
+    table in sync; vectors are inserted and deleted explicitly.
+    """
 
-        Args:
-            config: Configuration object with sqlite_path and vector_quantization properties
-        """
-        self.config = config
+    def __init__(self, config: Config) -> None:
+        """Initialize from the sqlite_path and vector_quantization settings."""
         self.db_path = config.sqlite_path
         self.quantization = config.vector_quantization
 
-    def connect(self) -> Any:
-        """Establish SQLite connection with sqlite-vec loaded.
-
-        Returns:
-            sqlite3 connection object with sqlite-vec extension loaded
-        """
-        import sqlite3
-
-        # Ensure parent directory exists
+    def connect(self) -> sqlite3.Connection:
+        """Open the database with sqlite-vec loaded."""
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-
-        conn = sqlite3.connect(str(self.db_path))
-
-        # Load sqlite-vec extension
-        conn.enable_load_extension(True)
-        sqlite_vec.load(conn)
-        conn.enable_load_extension(False)
-
+        conn = sqlite3.connect(self.db_path)
+        try:
+            conn.enable_load_extension(True)
+            sqlite_vec.load(conn)
+            conn.enable_load_extension(False)
+        except AttributeError as e:
+            conn.close()
+            raise MissingDependencyError(
+                "This Python was built without SQLite extension support, which yaaaalrag needs. "
+                "Use a Python installed by uv ('uv python install') or Homebrew instead."
+            ) from e
         return conn
 
-    def _get_vector_type(self, dimension: int) -> str:
-        """Get the vec0 column type string based on quantization.
-
-        Args:
-            dimension: Vector dimension
-
-        Returns:
-            Type string for vec0 virtual table
-        """
-        # sqlite-vec 0.1.x doesn't support int8[N] or bit[N] vec0 columns for insertion;
-        # all quantization modes use float[N] storage.
-        return f"float[{dimension}]"
-
-    def _serialize_embedding(self, embedding: list[float]) -> bytes:
-        """Convert float embedding to bytes based on quantization setting.
-
-        Args:
-            embedding: Float embedding vector
-
-        Returns:
-            Serialized embedding as bytes
-        """
+    def _encode(self, embedding: Sequence[float]) -> bytes | None:
+        """Encode a vector for storage, or return None if it's all zeros."""
+        vector = np.asarray(embedding, dtype=np.float32)
+        norm = float(np.linalg.norm(vector))
+        if norm == 0:
+            return None
         if self.quantization == "int8":
-            # Stored as float32 (sqlite-vec 0.1.x doesn't support int8[N] vec0 columns).
-            # Quantize to int8 range to reduce effective precision.
-            arr = np.array(embedding, dtype=np.float32)
-            arr = np.round(arr * 127) / 127
-            return struct.pack(f"{len(arr)}f", *arr)
-        elif self.quantization == "binary":
-            # Threshold at 0: positive -> 1.0, negative/zero -> 0.0, stored as float32
-            arr = (np.array(embedding, dtype=np.float32) > 0).astype(np.float32)
-            return struct.pack(f"{len(arr)}f", *arr)
-        else:
-            # Float32 (default)
-            return struct.pack(f"{len(embedding)}f", *embedding)
+            return np.round(vector / norm * 127).astype(np.int8).tobytes()
+        if self.quantization == "binary":
+            return np.packbits(vector > 0).tobytes()
+        return vector.tobytes()
 
     def setup_database(self, embedding_dim: int) -> None:
-        """Create SQLite tables and virtual tables.
-
-        Args:
-            embedding_dim: Dimension of embedding vectors
-        """
-        # Validate embedding dimension
-        if not isinstance(embedding_dim, int) or embedding_dim <= 0 or embedding_dim > 10000:
-            raise ValueError(f"Invalid embedding dimension: {embedding_dim}")
+        """Create the tables if they don't exist."""
+        validate_dimension(embedding_dim)
+        column, _ = _VECTOR_COLUMNS[self.quantization]
+        # bit columns need a whole number of bytes; np.packbits pads vectors the same way
+        column_dim = -(-embedding_dim // 8) * 8 if self.quantization == "binary" else embedding_dim
 
         conn = self.connect()
-        cur = conn.cursor()
-
         try:
-            # Create main documents table.
-            # Note: file_path is intentionally NOT unique — chunked ingestion
-            # inserts multiple rows (one per chunk) sharing the same file_path.
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS documents (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    file_path TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    content_hash TEXT,
-                    metadata TEXT,
-                    created_at TEXT DEFAULT (datetime('now'))
-                )
-            """
-            )
-            logger.info("Created documents table")
+            tables = _table_names(conn)
+            if "documents" in tables and "index_info" not in tables:
+                raise outdated_index_error()
 
-            # Create vec0 virtual table for embeddings
-            # sqlite-vec vec0 tables use the virtual table rowid as the primary key,
-            # so only valid vec0 column definitions should be declared here.
-            vector_type = self._get_vector_type(embedding_dim)
-            cur.execute(
-                f"""
-                CREATE VIRTUAL TABLE IF NOT EXISTS vec_documents USING vec0(
-                    embedding {vector_type}
-                )
-            """
-            )
-            logger.info(f"Created vec_documents virtual table with {vector_type}")
-
-            # Lexical (BM25) search via FTS5, synced from `documents` with
-            # triggers so insert_documents/delete_documents need no changes.
-            # Degrades gracefully if FTS5 isn't compiled into this sqlite3 build.
-            try:
-                cur.execute(
+            with conn:
+                # file_path is deliberately not unique: a file has one row per chunk
+                conn.execute(
                     """
-                    CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
-                        content, content='documents', content_rowid='id'
+                    CREATE TABLE IF NOT EXISTS documents (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        file_path TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        content_hash TEXT NOT NULL,
+                        metadata TEXT,
+                        created_at TEXT DEFAULT (datetime('now'))
                     )
-                """
+                    """
                 )
-                cur.execute(
+                conn.execute("CREATE INDEX IF NOT EXISTS documents_file_path_idx ON documents (file_path)")
+                conn.execute(
+                    f"CREATE VIRTUAL TABLE IF NOT EXISTS vec_documents "
+                    f"USING vec0(embedding {column.format(dim=column_dim)})"
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS index_info (
+                        id INTEGER PRIMARY KEY CHECK (id = 1),
+                        schema_version INTEGER NOT NULL,
+                        dimension INTEGER NOT NULL,
+                        quantization TEXT NOT NULL,
+                        embedder TEXT,
+                        model TEXT,
+                        fingerprint TEXT,
+                        updated_at TEXT
+                    )
+                    """
+                )
+                conn.execute(
+                    "INSERT OR IGNORE INTO index_info (id, schema_version, dimension, quantization) "
+                    "VALUES (1, ?, ?, ?)",
+                    (SCHEMA_VERSION, embedding_dim, self.quantization),
+                )
+            self._create_fts(conn)
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _create_fts(conn: sqlite3.Connection) -> None:
+        """Create the full-text index and the triggers that keep it in sync."""
+        try:
+            with conn:
+                conn.execute(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts "
+                    "USING fts5(content, content='documents', content_rowid='id')"
+                )
+                conn.execute(
                     """
                     CREATE TRIGGER IF NOT EXISTS documents_ai AFTER INSERT ON documents BEGIN
                         INSERT INTO documents_fts(rowid, content) VALUES (new.id, new.content);
                     END
-                """
+                    """
                 )
-                cur.execute(
+                conn.execute(
                     """
                     CREATE TRIGGER IF NOT EXISTS documents_ad AFTER DELETE ON documents BEGIN
                         INSERT INTO documents_fts(documents_fts, rowid, content) VALUES ('delete', old.id, old.content);
                     END
-                """
-                )
-                logger.info("Created documents_fts FTS5 table and sync triggers")
-            except Exception as e:
-                logger.warning(
-                    f"FTS5 not available ({e}); lexical/hybrid search will be disabled "
-                    "and search_lexical() will return no results."
-                )
-
-            # Embedder identity guard: one-row table recording which
-            # embedder/model produced the current vectors.
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS embedder_info (
-                    id INTEGER PRIMARY KEY CHECK (id = 1),
-                    embedder TEXT NOT NULL,
-                    model TEXT NOT NULL,
-                    dimension INTEGER NOT NULL,
-                    updated_at TEXT DEFAULT (datetime('now'))
-                )
-            """
-            )
-            logger.info("Created embedder_info table")
-
-            conn.commit()
-            logger.info("Database setup complete")
-        except Exception as e:
-            logger.error(f"Error setting up database: {e}")
-            conn.rollback()
-            raise
-        finally:
-            cur.close()
-            conn.close()
-
-    def insert_documents(self, conn: Any, batch: list[tuple]) -> None:
-        """Batch insert documents with embeddings.
-
-        Args:
-            conn: sqlite3 connection
-            batch: List of tuples (file_path, content, content_hash, embedding, metadata)
-        """
-        cur = conn.cursor()
-
-        try:
-            for file_path, content, content_hash, embedding, metadata in batch:
-                # Insert into documents table
-                cur.execute(
                     """
-                    INSERT INTO documents (file_path, content, content_hash, metadata)
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    (file_path, content, content_hash, metadata),
                 )
-                doc_id = cur.lastrowid
+        except sqlite3.OperationalError as e:
+            if "no such module" not in str(e):
+                raise
+            logger.warning("This SQLite build has no FTS5 support, so keyword search is disabled")
 
-                # Serialize embedding
-                embedding_bytes = self._serialize_embedding(embedding)
+    def get_index_info(self, conn: sqlite3.Connection) -> IndexInfo:
+        """Return what the index was built with."""
+        tables = _table_names(conn)
+        if "documents" not in tables:
+            raise missing_index_error()
+        if "index_info" not in tables:
+            raise outdated_index_error()
+        row = conn.execute(
+            "SELECT schema_version, dimension, quantization, embedder, model, fingerprint, updated_at "
+            "FROM index_info WHERE id = 1"
+        ).fetchone()
+        if row is None:
+            raise outdated_index_error()
+        return IndexInfo(*row)
 
-                # Insert into vec_documents using rowid to link back to documents
-                cur.execute(
-                    """
-                    INSERT INTO vec_documents (rowid, embedding)
-                    VALUES (?, ?)
-                    """,
-                    (doc_id, embedding_bytes),
+    def get_existing_hashes(self, conn: sqlite3.Connection) -> dict[str, str]:
+        """Return a file_path: content_hash mapping of everything indexed."""
+        return dict(conn.execute("SELECT DISTINCT file_path, content_hash FROM documents"))
+
+    def get_chunks(self, conn: sqlite3.Connection, file_path: str) -> list[StoredChunk]:
+        """Return the stored chunks of one file, in document order."""
+        rows = conn.execute(
+            "SELECT file_path, content, content_hash, metadata FROM documents WHERE file_path = ? ORDER BY id",
+            (file_path,),
+        )
+        return [StoredChunk(*row) for row in rows]
+
+    def apply_changes(
+        self,
+        conn: sqlite3.Connection,
+        info: IndexInfo,
+        *,
+        delete_paths: Iterable[str] = (),
+        chunks: Iterable[Chunk] = (),
+        replace_all: bool = False,
+    ) -> int:
+        """Delete files, insert chunks and record the index origin in one transaction."""
+        _, placeholder = _VECTOR_COLUMNS[self.quantization]
+        inserted = 0
+        with conn:  # commits on success, rolls back on any exception
+            conn.execute("BEGIN IMMEDIATE")
+            if replace_all:
+                self._delete_all(conn)
+            for path in delete_paths:
+                # One rowid at a time: with a subquery, vec0 scans the whole table for every file
+                rowids = conn.execute("SELECT id FROM documents WHERE file_path = ?", (path,)).fetchall()
+                conn.executemany("DELETE FROM vec_documents WHERE rowid = ?", rowids)
+                conn.execute("DELETE FROM documents WHERE file_path = ?", (path,))
+
+            for chunk in chunks:
+                cursor = conn.execute(
+                    "INSERT INTO documents (file_path, content, content_hash, metadata) VALUES (?, ?, ?, ?)",
+                    (chunk.file_path, chunk.content, chunk.content_hash, chunk.metadata),
                 )
+                encoded = self._encode(chunk.embedding)
+                if encoded is not None:
+                    conn.execute(
+                        f"INSERT INTO vec_documents (rowid, embedding) VALUES (?, {placeholder})",
+                        (cursor.lastrowid, encoded),
+                    )
+                inserted += 1
 
-            conn.commit()
-        except Exception as e:
-            logger.error(f"Error inserting documents: {e}")
-            conn.rollback()
-            raise
-        finally:
-            cur.close()
-
-    def delete_documents(self, conn: Any, file_paths: list[str]) -> None:
-        """Delete documents by file path.
-
-        Args:
-            conn: sqlite3 connection
-            file_paths: List of file paths to delete
-        """
-        if not file_paths:
-            return
-
-        cur = conn.cursor()
-
-        try:
-            # Get document IDs to delete from vec_documents
-            placeholders = ",".join("?" * len(file_paths))
-            cur.execute(
-                f"""
-                SELECT id FROM documents
-                WHERE file_path IN ({placeholders})
-                """,
-                file_paths,
+            conn.execute(
+                "UPDATE index_info SET embedder = ?, model = ?, fingerprint = ?, updated_at = datetime('now')",
+                (info.embedder, info.model, info.fingerprint),
             )
-            doc_ids = [row[0] for row in cur.fetchall()]
+        return inserted
 
-            # Delete from vec_documents first (foreign key concept)
-            if doc_ids:
-                id_placeholders = ",".join("?" * len(doc_ids))
-                cur.execute(
-                    f"""
-                    DELETE FROM vec_documents
-                    WHERE rowid IN ({id_placeholders})
-                    """,
-                    doc_ids,
-                )
-
-            # Delete from documents table
-            cur.execute(
-                f"""
-                DELETE FROM documents
-                WHERE file_path IN ({placeholders})
-                """,
-                file_paths,
-            )
-
-            conn.commit()
-        except Exception as e:
-            logger.error(f"Error deleting documents: {e}")
-            conn.rollback()
-            raise
-        finally:
-            cur.close()
-
-    def get_existing_hashes(self, conn: Any) -> dict[str, str]:
-        """Retrieve file_path: content_hash mapping.
-
-        Args:
-            conn: sqlite3 connection
-
-        Returns:
-            Dictionary mapping file paths to content hashes
-        """
-        cur = conn.cursor()
-        try:
-            cur.execute("SELECT file_path, content_hash FROM documents WHERE content_hash IS NOT NULL")
-            results = cur.fetchall()
-            return {row[0]: row[1] for row in results}
-        except Exception as e:
-            logger.warning(f"Could not fetch existing hashes: {e}")
-            return {}
-        finally:
-            cur.close()
-
-    def search(self, conn: Any, embedding: list[float], limit: int) -> list[tuple[str, str, float]]:
-        """Perform vector similarity search using cosine distance.
-
-        Args:
-            conn: sqlite3 connection
-            embedding: Query embedding vector
-            limit: Maximum number of results
-
-        Returns:
-            List of tuples (file_path, content, similarity_score)
-        """
-        cur = conn.cursor()
-
-        try:
-            # Serialize query embedding
-            embedding_bytes = self._serialize_embedding(embedding)
-
-            # Perform vector search using vec_documents
-            # sqlite-vec KNN query requires a 'k = ?' parameter in the WHERE clause
-            # distance is L2; convert to a 0-1 score so higher is better
-            cur.execute(
-                """
-                SELECT d.file_path, d.content, (1.0 / (1.0 + distance)) as score
-                FROM vec_documents v
-                JOIN documents d ON v.rowid = d.id
-                WHERE v.embedding MATCH ? AND k = ?
-                ORDER BY distance
-                """,
-                (embedding_bytes, limit),
-            )
-
-            results = cur.fetchall()
-            return [(row[0], row[1], row[2]) for row in results]
-        except Exception as e:
-            logger.error(f"Error during search: {e}")
-            raise
-        finally:
-            cur.close()
-
-    def search_lexical(self, conn: Any, query: str, limit: int) -> list[tuple[str, str, float]]:
-        """Perform lexical (BM25) search using the FTS5 documents_fts table.
-
-        Args:
-            conn: sqlite3 connection
-            query: Query text
-            limit: Maximum number of results
-
-        Returns:
-            List of tuples (file_path, content, rank_score). Returns an empty
-            list if FTS5 is unavailable or the query can't be parsed as an
-            FTS5 match expression.
-        """
-        cur = conn.cursor()
-        try:
-            cur.execute(
-                """
-                SELECT d.file_path, d.content, -bm25(documents_fts) as score
-                FROM documents_fts
-                JOIN documents d ON d.id = documents_fts.rowid
-                WHERE documents_fts MATCH ?
-                ORDER BY bm25(documents_fts)
-                LIMIT ?
-                """,
-                (query, limit),
-            )
-            results = cur.fetchall()
-            return [(row[0], row[1], row[2]) for row in results]
-        except Exception as e:
-            logger.warning(f"Lexical search unavailable: {e}")
+    def search(self, conn: sqlite3.Connection, embedding: Sequence[float], limit: int) -> list[SearchHit]:
+        """Return the most similar chunks, scored by cosine similarity (or matching bits for binary)."""
+        encoded = self._encode(embedding)
+        if encoded is None:
             return []
-        finally:
-            cur.close()
+        _, placeholder = _VECTOR_COLUMNS[self.quantization]
+        bits = len(encoded) * 8 if self.quantization == "binary" else None
+        rows = conn.execute(
+            f"""
+            SELECT d.file_path, d.content, v.distance
+            FROM vec_documents v JOIN documents d ON d.id = v.rowid
+            WHERE v.embedding MATCH {placeholder} AND k = ?
+            ORDER BY v.distance
+            """,
+            (encoded, limit),
+        )
+        return [SearchHit(path, content, 1 - distance / (bits or 1)) for path, content, distance in rows]
 
-    def truncate_documents(self, conn: Any) -> None:
-        """Delete all rows from documents/vec_documents/embedder_info, keeping schema/indexes.
+    def search_lexical(self, conn: sqlite3.Connection, query: str, limit: int) -> list[SearchHit]:
+        """Return the best keyword matches, ranked by BM25."""
+        terms = query_terms(query)
+        if not terms or "documents_fts" not in _table_names(conn):
+            return []
+        rows = conn.execute(
+            """
+            SELECT d.file_path, d.content, -bm25(documents_fts)
+            FROM documents_fts JOIN documents d ON d.id = documents_fts.rowid
+            WHERE documents_fts MATCH ?
+            ORDER BY bm25(documents_fts)
+            LIMIT ?
+            """,
+            (" OR ".join(f'"{term}"' for term in terms), limit),
+        )
+        return [SearchHit(*row) for row in rows]
 
-        Args:
-            conn: sqlite3 connection
-        """
-        cur = conn.cursor()
-        try:
-            cur.execute("DELETE FROM documents")
-            cur.execute("DELETE FROM vec_documents")
-            try:
-                cur.execute("INSERT INTO documents_fts(documents_fts) VALUES ('delete-all')")
-            except Exception:
-                pass  # documents_fts unavailable (no FTS5) — nothing to clear
-            try:
-                cur.execute("DELETE FROM embedder_info")
-            except Exception:
-                pass  # embedder_info predates this feature on an old DB — nothing to clear
-            conn.commit()
-        except Exception as e:
-            logger.error(f"Error truncating documents: {e}")
-            conn.rollback()
-            raise
-        finally:
-            cur.close()
+    @staticmethod
+    def _delete_all(conn: sqlite3.Connection) -> None:
+        conn.execute("DELETE FROM vec_documents")
+        conn.execute("DELETE FROM documents")
 
-    def drop_all(self, conn: Any) -> None:
-        """Drop all tables/triggers this backend created.
+    def truncate_documents(self, conn: sqlite3.Connection) -> None:
+        """Delete all rows, keeping the schema, and clear the recorded embedder."""
+        self.get_index_info(conn)
+        with conn:
+            self._delete_all(conn)
+            conn.execute("UPDATE index_info SET embedder = NULL, model = NULL, fingerprint = NULL, updated_at = NULL")
 
-        Args:
-            conn: sqlite3 connection
-        """
-        cur = conn.cursor()
-        try:
-            cur.execute("DROP TRIGGER IF EXISTS documents_ai")
-            cur.execute("DROP TRIGGER IF EXISTS documents_ad")
-            cur.execute("DROP TABLE IF EXISTS documents_fts")
-            cur.execute("DROP TABLE IF EXISTS vec_documents")
-            cur.execute("DROP TABLE IF EXISTS embedder_info")
-            cur.execute("DROP TABLE IF EXISTS documents")
-            conn.commit()
-        except Exception as e:
-            logger.error(f"Error dropping schema: {e}")
-            conn.rollback()
-            raise
-        finally:
-            cur.close()
+    def drop_all(self, conn: sqlite3.Connection) -> None:
+        """Drop every table, including those from older versions."""
+        with conn:
+            conn.execute("DROP TRIGGER IF EXISTS documents_ai")
+            conn.execute("DROP TRIGGER IF EXISTS documents_ad")
+            for table in ("documents_fts", "vec_documents", "embedder_info", "index_info", "documents"):
+                conn.execute(f"DROP TABLE IF EXISTS {table}")
 
-    def get_embedder_info(self, conn: Any) -> dict | None:
-        """Retrieve the recorded embedder identity.
-
-        Args:
-            conn: sqlite3 connection
-
-        Returns:
-            Dict with 'embedder', 'model', 'dimension', or None if unset
-        """
-        cur = conn.cursor()
-        try:
-            cur.execute("SELECT embedder, model, dimension FROM embedder_info WHERE id = 1")
-            row = cur.fetchone()
-            if row is None:
-                return None
-            return {"embedder": row[0], "model": row[1], "dimension": row[2]}
-        except Exception as e:
-            logger.warning(f"Could not fetch embedder info: {e}")
-            return None
-        finally:
-            cur.close()
-
-    def set_embedder_info(self, conn: Any, info: dict) -> None:
-        """Record the embedder identity used for the current data.
-
-        Degrades gracefully (logs a warning, does not raise) if the
-        embedder_info table doesn't exist yet — e.g. a pre-existing database
-        that hasn't been through 'reset-db --recreate' or 'setup-db' since
-        this feature was added. The identity guard simply stays dormant
-        until the table exists.
-
-        Args:
-            conn: sqlite3 connection
-            info: Dict with 'embedder', 'model', 'dimension'
-        """
-        cur = conn.cursor()
-        try:
-            cur.execute(
-                """
-                INSERT INTO embedder_info (id, embedder, model, dimension, updated_at)
-                VALUES (1, ?, ?, ?, datetime('now'))
-                ON CONFLICT(id) DO UPDATE SET
-                    embedder = excluded.embedder,
-                    model = excluded.model,
-                    dimension = excluded.dimension,
-                    updated_at = excluded.updated_at
-                """,
-                (info["embedder"], info["model"], info["dimension"]),
-            )
-            conn.commit()
-        except Exception as e:
-            logger.warning(f"Could not record embedder info (run 'setup-db' or 'reset-db --recreate'?): {e}")
-            conn.rollback()
-        finally:
-            cur.close()
-
-    def close(self, conn: Any) -> None:
-        """Close SQLite connection.
-
-        Args:
-            conn: sqlite3 connection
-        """
+    def close(self, conn: sqlite3.Connection) -> None:
+        """Close a connection."""
         conn.close()
+
+
+def _table_names(conn: sqlite3.Connection) -> set[str]:
+    return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}

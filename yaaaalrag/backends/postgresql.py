@@ -1,345 +1,256 @@
 """PostgreSQL + pgvector backend implementation."""
 
 import logging
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 import psycopg2
+import psycopg2.extensions
 import psycopg2.extras
 from psycopg2 import sql
-from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
+
+from yaaaalrag.backends.base import Chunk, SearchHit, StoredChunk, validate_dimension
+from yaaaalrag.config import Config
+from yaaaalrag.index_info import SCHEMA_VERSION, IndexInfo, missing_index_error, outdated_index_error
+from yaaaalrag.retrieval import query_terms
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_DATABASE = "notes_rag"
+IVFFLAT_MAX_DIMENSIONS = 2000
+
 
 class PostgreSQLBackend:
-    """PostgreSQL backend using pgvector extension."""
+    """PostgreSQL backend using the pgvector extension."""
 
-    def __init__(self, config):
-        """Initialize PostgreSQL backend.
-
-        Args:
-            config: Configuration object with db_connection property
-        """
-        self.config = config
-        self.connection_string = config.db_connection
+    def __init__(self, config: Config) -> None:
+        """Initialize from the connection and vector_index settings."""
+        self.vector_index = config.vector_index
+        self._params = psycopg2.extensions.parse_dsn(config.db_connection) if config.db_connection else {}
+        self._params.setdefault("dbname", DEFAULT_DATABASE)
 
     def connect(self) -> Any:
-        """Establish PostgreSQL connection.
+        """Open a connection."""
+        return psycopg2.connect(**self._params)
 
-        Returns:
-            psycopg2 connection object
-        """
-        return psycopg2.connect(self.connection_string)
+    def _create_database_if_missing(self) -> None:
+        """Create the target database, if it isn't already reachable."""
+        try:
+            self.connect().close()
+            return
+        except psycopg2.OperationalError as e:
+            if "does not exist" not in str(e) or "database" not in str(e):
+                raise
+
+        conn = psycopg2.connect(**{**self._params, "dbname": "postgres"})
+        try:
+            conn.autocommit = True  # CREATE DATABASE can't run in a transaction
+            with conn.cursor() as cur:
+                cur.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(self._params["dbname"])))
+            logger.info("Created database '%s'", self._params["dbname"])
+        finally:
+            conn.close()
 
     def setup_database(self, embedding_dim: int) -> None:
-        """Create PostgreSQL database, tables, and indexes.
+        """Create the database, extension, tables and indexes if they don't exist."""
+        validate_dimension(embedding_dim)
+        self._create_database_if_missing()
 
-        Args:
-            embedding_dim: Dimension of embedding vectors
-        """
-        # Validate embedding dimension
-        if not isinstance(embedding_dim, int) or embedding_dim <= 0 or embedding_dim > 10000:
-            raise ValueError(f"Invalid embedding dimension: {embedding_dim}")
-
-        vector_index = getattr(self.config, "vector_index", "none")
-
-        # Parse connection string to determine target DB and connection params
-        dsn_params = psycopg2.extensions.parse_dsn(self.connection_string) if self.connection_string else {}
-        target_db = dsn_params.get("dbname", "notes_rag")
-        maintenance_params = {k: v for k, v in dsn_params.items() if k != "dbname"}
-        maintenance_params["dbname"] = "postgres"
-
-        # Connect to maintenance database to create target database if needed
+        conn = self.connect()
         try:
-            conn = psycopg2.connect(**maintenance_params)
-            conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
-            cur = conn.cursor()
+            with conn, conn.cursor() as cur:
+                if _table_exists(cur, "documents") and not _table_exists(cur, "index_info"):
+                    raise outdated_index_error()
 
-            # Check if database exists
-            cur.execute("SELECT 1 FROM pg_database WHERE datname=%s", (target_db,))
-            exists = cur.fetchone()
-
-            if not exists:
-                cur.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(target_db)))
-                logger.info(f"Created database '{target_db}'")
-            else:
-                logger.info(f"Database '{target_db}' already exists")
-
-            cur.close()
-            conn.close()
-        except Exception as e:
-            logger.error(f"Error creating database: {e}")
-            raise
-
-        # Connect to target database to create extension and table
-        try:
-            conn = psycopg2.connect(**{**dsn_params, "dbname": target_db})
-            cur = conn.cursor()
-
-            # Create vector extension
-            cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
-            logger.info("Created vector extension")
-
-            # Create documents table with dynamic vector dimension
-            cur.execute(
-                f"""
-                CREATE TABLE IF NOT EXISTS documents (
-                    id SERIAL PRIMARY KEY,
-                    file_path TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    content_hash TEXT,
-                    embedding vector({embedding_dim}),
-                    metadata JSONB,
-                    created_at TIMESTAMP DEFAULT NOW()
-                )
-            """
-            )
-            logger.info("Created documents table")
-
-            # Ensure content_hash column exists (for existing tables)
-            cur.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS content_hash TEXT")
-
-            # Vector (ANN) index: 'none' (default) uses an exact sequential scan,
-            # which is fast and has perfect recall below ~100K rows/chunks.
-            # 'ivfflat' opts into an approximate index for larger corpora.
-            if vector_index == "ivfflat":
-                if embedding_dim <= 2000:
-                    # ivfflat and hnsw indexes are limited to 2000 dimensions
-                    cur.execute("SELECT COUNT(*) FROM documents")
-                    row_count = cur.fetchone()[0]
-                    if row_count == 0:
-                        logger.warning(
-                            "Skipping ivfflat index creation: documents table is empty. "
-                            "Training cluster centroids on no data yields a useless index. "
-                            "Re-run setup after ingestion, or use 'reset-db --recreate' post-ingest."
-                        )
-                    else:
-                        # Rule of thumb: lists ~= rows / 1000
-                        lists = max(row_count // 1000, 1)
-                        cur.execute(
-                            f"""
-                            CREATE INDEX IF NOT EXISTS documents_embedding_idx
-                            ON documents USING ivfflat (embedding vector_cosine_ops)
-                            WITH (lists = {lists})
-                        """
-                        )
-                        logger.info(f"Created ivfflat vector index (lists={lists})")
-                else:
-                    logger.warning(
-                        f"Embedding dimension {embedding_dim} exceeds pgvector's 2000-dimension index limit. "
-                        "Skipping index creation — similarity search will use an exact sequential scan."
+                cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
+                # file_path is deliberately not unique: a file has one row per chunk.
+                # embedding is NULL when a chunk has no usable vector.
+                cur.execute(
+                    f"""
+                    CREATE TABLE IF NOT EXISTS documents (
+                        id SERIAL PRIMARY KEY,
+                        file_path TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        content_hash TEXT NOT NULL,
+                        embedding vector({embedding_dim}),
+                        metadata JSONB,
+                        created_at TIMESTAMPTZ DEFAULT NOW()
                     )
-            else:
-                logger.info("vector_index=none: using exact sequential scan for similarity search")
-
-            # Lexical (BM25-style) search: GIN index over a tsvector expression.
-            # No new column, so insert/delete paths need no changes.
-            cur.execute(
-                """
-                CREATE INDEX IF NOT EXISTS documents_content_tsv_idx
-                ON documents USING gin (to_tsvector('english', content))
-            """
-            )
-            logger.info("Created lexical (GIN) search index")
-
-            # Embedder identity guard: one-row table recording which
-            # embedder/model produced the current vectors.
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS embedder_info (
-                    id SMALLINT PRIMARY KEY DEFAULT 1,
-                    embedder TEXT NOT NULL,
-                    model TEXT NOT NULL,
-                    dimension INTEGER NOT NULL,
-                    updated_at TIMESTAMP DEFAULT NOW(),
-                    CONSTRAINT single_row CHECK (id = 1)
+                    """
                 )
-            """
-            )
-            logger.info("Created embedder_info table")
-
-            conn.commit()
-            cur.close()
+                cur.execute("CREATE INDEX IF NOT EXISTS documents_file_path_idx ON documents (file_path)")
+                cur.execute(
+                    "CREATE INDEX IF NOT EXISTS documents_content_tsv_idx "
+                    "ON documents USING gin (to_tsvector('english', content))"
+                )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS index_info (
+                        id SMALLINT PRIMARY KEY CHECK (id = 1),
+                        schema_version INTEGER NOT NULL,
+                        dimension INTEGER NOT NULL,
+                        quantization TEXT NOT NULL,
+                        embedder TEXT,
+                        model TEXT,
+                        fingerprint TEXT,
+                        updated_at TIMESTAMPTZ
+                    )
+                    """
+                )
+                cur.execute(
+                    "INSERT INTO index_info (id, schema_version, dimension, quantization) "
+                    "VALUES (1, %s, %s, 'none') ON CONFLICT (id) DO NOTHING",
+                    (SCHEMA_VERSION, embedding_dim),
+                )
+                if self.vector_index == "ivfflat":
+                    self._create_ivfflat_index(cur, embedding_dim)
+        finally:
             conn.close()
-        except Exception as e:
-            logger.error(f"Error setting up database: {e}")
-            raise
 
-    def insert_documents(self, conn: Any, batch: list[tuple]) -> None:
-        """Batch insert documents with embeddings.
+    @staticmethod
+    def _create_ivfflat_index(cur: Any, embedding_dim: int) -> None:
+        """Build an approximate index, sized from the current number of rows."""
+        if embedding_dim > IVFFLAT_MAX_DIMENSIONS:
+            logger.warning(
+                "pgvector can't index vectors over %d dimensions (this index has %d), so searches will scan every row",
+                IVFFLAT_MAX_DIMENSIONS,
+                embedding_dim,
+            )
+            return
+        cur.execute("SELECT COUNT(*) FROM documents")
+        row_count = cur.fetchone()[0]
+        if row_count == 0:
+            logger.warning("Skipping the ivfflat index: it needs data to train on. Run setup again after ingesting")
+            return
+        lists = max(row_count // 1000, 1)
+        cur.execute("DROP INDEX IF EXISTS documents_embedding_idx")
+        cur.execute(
+            "CREATE INDEX documents_embedding_idx ON documents "
+            f"USING ivfflat (embedding vector_cosine_ops) WITH (lists = {lists})"
+        )
 
-        Args:
-            conn: psycopg2 connection
-            batch: List of tuples (file_path, content, content_hash, embedding, metadata)
-        """
-        with conn.cursor() as cur:
+    def get_index_info(self, conn: Any) -> IndexInfo:
+        """Return what the index was built with."""
+        with conn, conn.cursor() as cur:
+            if not _table_exists(cur, "documents"):
+                raise missing_index_error()
+            if not _table_exists(cur, "index_info"):
+                raise outdated_index_error()
+            cur.execute(
+                "SELECT schema_version, dimension, quantization, embedder, model, fingerprint, updated_at::text "
+                "FROM index_info WHERE id = 1"
+            )
+            row = cur.fetchone()
+        if row is None:
+            raise outdated_index_error()
+        return IndexInfo(*row)
+
+    def get_existing_hashes(self, conn: Any) -> dict[str, str]:
+        """Return a file_path: content_hash mapping of everything indexed."""
+        with conn, conn.cursor() as cur:
+            cur.execute("SELECT DISTINCT file_path, content_hash FROM documents")
+            return dict(cur.fetchall())
+
+    def get_chunks(self, conn: Any, file_path: str) -> list[StoredChunk]:
+        """Return the stored chunks of one file, in document order."""
+        with conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT file_path, content, content_hash, metadata::text FROM documents "
+                "WHERE file_path = %s ORDER BY id",
+                (file_path,),
+            )
+            return [StoredChunk(*row) for row in cur.fetchall()]
+
+    def apply_changes(
+        self,
+        conn: Any,
+        info: IndexInfo,
+        *,
+        delete_paths: Iterable[str] = (),
+        chunks: Iterable[Chunk] = (),
+        replace_all: bool = False,
+    ) -> int:
+        """Delete files, insert chunks and record the index origin in one transaction."""
+        inserted = 0
+
+        def rows() -> Iterable[tuple]:
+            nonlocal inserted
+            for chunk in chunks:
+                inserted += 1
+                embedding = list(chunk.embedding) if any(chunk.embedding) else None
+                yield chunk.file_path, chunk.content, chunk.content_hash, embedding, chunk.metadata
+
+        with conn, conn.cursor() as cur:  # commits on success, rolls back on any exception
+            if replace_all:
+                cur.execute("DELETE FROM documents")
+            paths = list(delete_paths)
+            if paths:
+                cur.execute("DELETE FROM documents WHERE file_path = ANY(%s)", (paths,))
             psycopg2.extras.execute_values(
                 cur,
                 "INSERT INTO documents (file_path, content, content_hash, embedding, metadata) VALUES %s",
-                batch,
+                rows(),
+                template="(%s, %s, %s, %s::vector, %s::jsonb)",
             )
-        conn.commit()
+            cur.execute(
+                "UPDATE index_info SET embedder = %s, model = %s, fingerprint = %s, updated_at = NOW()",
+                (info.embedder, info.model, info.fingerprint),
+            )
+        return inserted
 
-    def delete_documents(self, conn: Any, file_paths: list[str]) -> None:
-        """Delete documents by file path.
-
-        Args:
-            conn: psycopg2 connection
-            file_paths: List of file paths to delete
-        """
-        if not file_paths:
-            return
-
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM documents WHERE file_path = ANY(%s)", (file_paths,))
-        conn.commit()
-
-    def get_existing_hashes(self, conn: Any) -> dict[str, str]:
-        """Retrieve file_path: content_hash mapping.
-
-        Args:
-            conn: psycopg2 connection
-
-        Returns:
-            Dictionary mapping file paths to content hashes
-        """
-        try:
-            with conn.cursor() as cur:
-                cur.execute("SELECT file_path, content_hash FROM documents WHERE content_hash IS NOT NULL")
-                results = cur.fetchall()
-                return {row[0]: row[1] for row in results}
-        except Exception as e:
-            logger.warning(f"Could not fetch existing hashes: {e}")
-            conn.rollback()
-            return {}
-
-    def search(self, conn: Any, embedding: list[float], limit: int) -> list[tuple[str, str, float]]:
-        """Perform vector similarity search using cosine distance.
-
-        Args:
-            conn: psycopg2 connection
-            embedding: Query embedding vector
-            limit: Maximum number of results
-
-        Returns:
-            List of tuples (file_path, content, similarity_score)
-        """
-        with conn.cursor() as cur:
+    def search(self, conn: Any, embedding: Sequence[float], limit: int) -> list[SearchHit]:
+        """Return the most similar chunks, scored by cosine similarity."""
+        if not any(embedding):
+            return []
+        vector = list(embedding)
+        with conn, conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT file_path, content, 1 - (embedding <=> %s::vector) as similarity
+                SELECT file_path, content, 1 - (embedding <=> %s::vector)
                 FROM documents
+                WHERE embedding IS NOT NULL
                 ORDER BY embedding <=> %s::vector
                 LIMIT %s
                 """,
-                (embedding, embedding, limit),
+                (vector, vector, limit),
             )
-            results = cur.fetchall()
-            return [(row[0], row[1], row[2]) for row in results]
+            return [SearchHit(*row) for row in cur.fetchall()]
 
-    def search_lexical(self, conn: Any, query: str, limit: int) -> list[tuple[str, str, float]]:
-        """Perform lexical (BM25-style) search using PostgreSQL full-text search.
-
-        Args:
-            conn: psycopg2 connection
-            query: Query text
-            limit: Maximum number of results
-
-        Returns:
-            List of tuples (file_path, content, rank_score)
-        """
-        with conn.cursor() as cur:
+    def search_lexical(self, conn: Any, query: str, limit: int) -> list[SearchHit]:
+        """Return the best keyword matches, ranked by ts_rank."""
+        terms = query_terms(query)
+        if not terms:
+            return []
+        with conn, conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT file_path, content,
-                    ts_rank(to_tsvector('english', content), plainto_tsquery('english', %s)) as rank
-                FROM documents
-                WHERE to_tsvector('english', content) @@ plainto_tsquery('english', %s)
+                SELECT file_path, content, ts_rank(to_tsvector('english', content), q) AS rank
+                FROM documents, websearch_to_tsquery('english', %s) AS q
+                WHERE to_tsvector('english', content) @@ q
                 ORDER BY rank DESC
                 LIMIT %s
                 """,
-                (query, query, limit),
+                (" or ".join(f'"{term}"' for term in terms), limit),
             )
-            results = cur.fetchall()
-            return [(row[0], row[1], row[2]) for row in results]
+            return [SearchHit(*row) for row in cur.fetchall()]
 
     def truncate_documents(self, conn: Any) -> None:
-        """Delete all rows from documents (and embedder_info), keeping schema/indexes.
-
-        Args:
-            conn: psycopg2 connection
-        """
-        with conn.cursor() as cur:
+        """Delete all rows, keeping the schema, and clear the recorded embedder."""
+        self.get_index_info(conn)
+        with conn, conn.cursor() as cur:
             cur.execute("TRUNCATE TABLE documents")
-            cur.execute("TRUNCATE TABLE embedder_info")
-        conn.commit()
+            cur.execute("UPDATE index_info SET embedder = NULL, model = NULL, fingerprint = NULL, updated_at = NULL")
 
     def drop_all(self, conn: Any) -> None:
-        """Drop all tables this backend created (documents, embedder_info).
-
-        Args:
-            conn: psycopg2 connection
-        """
-        with conn.cursor() as cur:
-            cur.execute("DROP TABLE IF EXISTS documents CASCADE")
-            cur.execute("DROP TABLE IF EXISTS embedder_info CASCADE")
-        conn.commit()
-
-    def get_embedder_info(self, conn: Any) -> dict | None:
-        """Retrieve the recorded embedder identity.
-
-        Args:
-            conn: psycopg2 connection
-
-        Returns:
-            Dict with 'embedder', 'model', 'dimension', or None if unset
-        """
-        try:
-            with conn.cursor() as cur:
-                cur.execute("SELECT embedder, model, dimension FROM embedder_info WHERE id = 1")
-                row = cur.fetchone()
-                if row is None:
-                    return None
-                return {"embedder": row[0], "model": row[1], "dimension": row[2]}
-        except Exception as e:
-            logger.warning(f"Could not fetch embedder info: {e}")
-            conn.rollback()
-            return None
-
-    def set_embedder_info(self, conn: Any, info: dict) -> None:
-        """Record the embedder identity used for the current data.
-
-        Degrades gracefully (logs a warning, does not raise) if the
-        embedder_info table doesn't exist yet — e.g. a pre-existing database
-        that hasn't been through 'reset-db --recreate' or 'setup-db' since
-        this feature was added. The identity guard simply stays dormant
-        until the table exists.
-
-        Args:
-            conn: psycopg2 connection
-            info: Dict with 'embedder', 'model', 'dimension'
-        """
-        try:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO embedder_info (id, embedder, model, dimension, updated_at)
-                    VALUES (1, %s, %s, %s, NOW())
-                    ON CONFLICT (id) DO UPDATE
-                    SET embedder = EXCLUDED.embedder, model = EXCLUDED.model,
-                        dimension = EXCLUDED.dimension, updated_at = NOW()
-                    """,
-                    (info["embedder"], info["model"], info["dimension"]),
-                )
-            conn.commit()
-        except Exception as e:
-            logger.warning(f"Could not record embedder info (run 'setup-db' or 'reset-db --recreate'?): {e}")
-            conn.rollback()
+        """Drop every table, including those from older versions."""
+        with conn, conn.cursor() as cur:
+            cur.execute("DROP TABLE IF EXISTS documents, index_info, embedder_info CASCADE")
 
     def close(self, conn: Any) -> None:
-        """Close PostgreSQL connection.
-
-        Args:
-            conn: psycopg2 connection
-        """
+        """Close a connection."""
         conn.close()
+
+
+def _table_exists(cur: Any, name: str) -> bool:
+    cur.execute("SELECT to_regclass(%s) IS NOT NULL", (name,))
+    return cur.fetchone()[0]

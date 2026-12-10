@@ -16,7 +16,7 @@ class HtmlExtractor:
     """Extracts text from HTML files (.html, .htm).
 
     Strips all HTML tags and returns plain text content.
-    Requires the beautifulsoup4 package: pip install yaaaalrag[html]
+    Requires the beautifulsoup4 package, from the 'html' extra
     """
 
     @property
@@ -39,11 +39,10 @@ class HtmlExtractor:
         if not HAS_BS4:
             raise ExtractionError(
                 file_path,
-                "beautifulsoup4 is required for HTML extraction. Install it with: pip install yaaaalrag[html]",
+                "beautifulsoup4 is required for HTML extraction. Install the 'html' extra: yaaaalrag[html]",
             )
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                html_content = f.read()
+            html_content = file_path.read_text(encoding="utf-8")
             soup = BeautifulSoup(html_content, "html.parser")
 
             # Remove script and style elements

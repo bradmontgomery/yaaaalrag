@@ -1,6 +1,7 @@
 """OpenDocument format extractors (.odt, .ods, .odp)."""
 
 from pathlib import Path
+from typing import Any
 
 from yaaaalrag.extractors.base import ExtractionError
 
@@ -19,11 +20,11 @@ def _odf_missing_error(file_path: Path) -> ExtractionError:
     """Create an ExtractionError for missing odfpy dependency."""
     return ExtractionError(
         file_path,
-        "odfpy is required for OpenDocument extraction. Install it with: pip install yaaaalrag[odf]",
+        "odfpy is required for OpenDocument extraction. Install the 'odf' extra: yaaaalrag[odf]",
     )
 
 
-def _get_text_from_element(element) -> str:
+def _get_text_from_element(element: Any) -> str:
     """Recursively extract text content from an ODF element."""
     texts = []
     if hasattr(element, "childNodes"):
@@ -38,7 +39,7 @@ def _get_text_from_element(element) -> str:
 class OdtExtractor:
     """Extracts text from OpenDocument Text files (.odt).
 
-    Requires the odfpy package: pip install yaaaalrag[odf]
+    Requires the odfpy package, from the 'odf' extra
     """
 
     @property
@@ -78,7 +79,7 @@ class OdtExtractor:
 class OdsExtractor:
     """Extracts text from OpenDocument Spreadsheet files (.ods).
 
-    Requires the odfpy package: pip install yaaaalrag[odf]
+    Requires the odfpy package, from the 'odf' extra
     """
 
     @property
@@ -127,7 +128,7 @@ class OdsExtractor:
 class OdpExtractor:
     """Extracts text from OpenDocument Presentation files (.odp).
 
-    Requires the odfpy package: pip install yaaaalrag[odf]
+    Requires the odfpy package, from the 'odf' extra
     """
 
     @property

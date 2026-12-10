@@ -16,7 +16,7 @@ class PdfExtractor:
     """Extracts text from PDF files (.pdf).
 
     Uses pdfplumber for text extraction.
-    Requires the pdfplumber package: pip install yaaaalrag[pdf]
+    Requires the pdfplumber package, from the 'pdf' extra
     """
 
     @property
@@ -39,7 +39,7 @@ class PdfExtractor:
         if not HAS_PDFPLUMBER:
             raise ExtractionError(
                 file_path,
-                "pdfplumber is required for PDF extraction. Install it with: pip install yaaaalrag[pdf]",
+                "pdfplumber is required for PDF extraction. Install the 'pdf' extra: yaaaalrag[pdf]",
             )
         try:
             pages = []
