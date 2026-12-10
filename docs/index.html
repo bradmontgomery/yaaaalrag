@@ -205,130 +205,71 @@
         <div class="content" role="main">
             <h2>What is YAAAALRAG?</h2>
             <p>
-                YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system that provides
-                semantic search over your markdown notes through the Model Context Protocol (MCP).
-                Perfect for developers who want to keep their notes searchable without sending data to the cloud!
+                Private, offline search over your own notes and documents, from your terminal or from any AI
+                assistant that speaks the Model Context Protocol (MCP).
             </p>
 
             <div class="feature-box">
-                <strong>🔒 Completely Offline</strong> - No external API calls, everything runs locally<br>
-                <strong>📝 Markdown-Focused</strong> - Designed specifically for markdown note collections<br>
-                <strong>⚡ Fast & Lightweight</strong> - Uses TF-IDF embeddings for quick searches<br>
-                <strong>🔌 MCP Compatible</strong> - Integrates seamlessly with Claude Desktop and other MCP clients
-            </div>
-
-            <h2>Prerequisites</h2>
-            <p>Before you begin, make sure you have the following installed:</p>
-            <ul style="margin-left: 40px; margin-bottom: 20px;">
-                <li>PostgreSQL 16+ with pgvector extension</li>
-                <li>Python 3.11+</li>
-                <li>uv (Python package manager)</li>
-            </ul>
-
-            <div class="warning">
-                <strong>⚠️ Installing pgvector:</strong><br>
-                <code>sudo apt-get install postgresql-16-pgvector</code>
+                <strong>🔒 Runs on your computer</strong> - No accounts, API keys or telemetry<br>
+                <strong>⚡ Nothing to set up</strong> - SQLite by default, PostgreSQL if you'd rather<br>
+                <strong>🔍 Finds meaning and exact words</strong> - Combines vector and keyword search<br>
+                <strong>📝 Reads your files</strong> - Markdown, text, HTML, PDF, Office and OpenDocument
             </div>
 
             <h2>Getting Started</h2>
+            <p>You need macOS or Linux, and <a href="https://docs.astral.sh/uv/">uv</a>.</p>
 
             <div class="step">
-                <h3><span class="step-number">1</span>Clone and Install</h3>
-                <p>Get the code and install dependencies:</p>
-                <pre><code>git clone https://github.com/bradmontgomery/yaaaalrag.git
-cd yaaaalrag
-uv sync</code></pre>
+                <h3><span class="step-number">1</span>Install</h3>
+                <pre><code>uv tool install --managed-python yaaaalrag
+yaaaalrag setup</code></pre>
             </div>
 
             <div class="step">
-                <h3><span class="step-number">2</span>Setup Database</h3>
-                <p>Initialize the PostgreSQL database and create the configuration directory:</p>
-                <pre><code>uv run setup-db</code></pre>
-                <p>This will create <code>~/.yaaaalrag/</code> directory and copy the config template.</p>
+                <h3><span class="step-number">2</span>Choose your notes</h3>
+                <p>List your directories in <code>~/.yaaaalrag/config.ini</code>, one per line:</p>
+                <pre><code>[ingestion]
+directories =
+    ~/notes
+    ~/Documents/wiki</code></pre>
             </div>
 
             <div class="step">
-                <h3><span class="step-number">3</span>Configure</h3>
-                <p>Edit your configuration file with your settings:</p>
-                <pre><code>nano ~/.yaaaalrag/config.ini</code></pre>
-                <p>Update these key settings:</p>
-                <ul style="margin-left: 40px; margin-top: 10px;">
-                    <li><code>database.connection</code> - Your PostgreSQL connection string</li>
-                    <li><code>ingestion.directories</code> - Paths to your markdown notes/wikis</li>
-                </ul>
+                <h3><span class="step-number">3</span>Index and search</h3>
+                <pre><code>yaaaalrag ingest
+yaaaalrag search "sourdough starter"</code></pre>
+                <p>Run <code>yaaaalrag ingest</code> again whenever your notes change.</p>
             </div>
 
-            <div class="step">
-                <h3><span class="step-number">4</span>Ingest Your Notes</h3>
-                <p>Index your markdown files:</p>
-                <pre><code>uv run ingest-notes</code></pre>
-                <p>Run this periodically to update the index with new or changed notes.</p>
-            </div>
-
-            <div class="step">
-                <h3><span class="step-number">5</span>Run the MCP Server</h3>
-                <p>Start the server:</p>
-                <pre><code>uv run mcp-server</code></pre>
-            </div>
-
-            <h2>MCP Client Configuration</h2>
-            <p>To use with Claude Desktop, add this to your MCP configuration:</p>
+            <h2>Connect an AI Assistant</h2>
+            <p>For Claude Code, install the plugin:</p>
+            <pre><code>/plugin marketplace add bradmontgomery/yaaaalrag
+/plugin install yaaaalrag@yaaaalrag</code></pre>
+            <p>For Claude Desktop and other MCP clients, add this to the MCP configuration:</p>
             <pre><code>{
   "mcpServers": {
     "notes-rag": {
-      "command": "uv",
-      "args": ["run", "mcp-server"],
-      "cwd": "/path/to/yaaaalrag"
+      "command": "yaaaalrag",
+      "args": ["serve"]
     }
   }
 }</code></pre>
 
-            <h2>Claude Code Plugin</h2>
+            <div class="warning">
+                <strong>Good to know:</strong> an assistant that searches your notes receives the matching excerpts.
+                If it uses a cloud model, those excerpts are sent to that provider.
+            </div>
+
+            <h2>Learn More</h2>
             <p>
-                Install yaaaalrag as a Claude Code plugin for automatic MCP server startup
-                and an intelligent search skill that activates when your questions could benefit
-                from your local documents.
+                The <a href="https://github.com/bradmontgomery/yaaaalrag#readme">README</a> covers file formats,
+                better semantic search, PostgreSQL and troubleshooting.
             </p>
-            <pre><code>/plugin marketplace add bradmontgomery/yaaaalrag</code></pre>
-            <p>
-                The plugin handles MCP server configuration automatically. You still need to
-                complete the prerequisite setup steps above (PostgreSQL, setup-db, config, and ingestion).
-                See <a href="plugin.html" style="color: #667eea;">plugin documentation</a> for full details.
-            </p>
-
-            <h2>How It Works</h2>
-            <p>
-                YAAAALRAG uses TF-IDF (Term Frequency-Inverse Document Frequency) for embeddings via scikit-learn.
-                While this is keyword-based rather than semantic (unlike transformer models), it's fast, reliable,
-                and works entirely offline without downloading models.
-            </p>
-            <p>
-                The system creates 384-dimensional vectors and stores them in PostgreSQL with pgvector.
-                When you search, only relevant snippets are loaded into context, not entire files.
-            </p>
-
-            <h2>Troubleshooting</h2>
-
-            <h3>Database connection errors</h3>
-            <ul style="margin-left: 40px;">
-                <li>Verify PostgreSQL is running: <code>sudo systemctl status postgresql</code></li>
-                <li>Check your username in <code>config.ini</code> matches your PostgreSQL user</li>
-                <li>Ensure <code>notes_rag</code> database exists: <code>psql -l</code></li>
-            </ul>
-
-            <h3>Missing vectorizer.pkl</h3>
-            <p>Run <code>uv run ingest-notes</code> to generate the vectorizer.</p>
-
-            <h3>No search results</h3>
-            <ul style="margin-left: 40px;">
-                <li>Verify notes were ingested: <code>psql notes_rag -c "SELECT COUNT(*) FROM documents;"</code></li>
-                <li>Check that paths in <code>config.ini</code> are correct and contain .md files</li>
-            </ul>
 
             <h2>Contributing</h2>
             <p>
                 Contributions are welcome! Please feel free to submit a Pull Request.
-                All PRs will automatically run tests via GitHub Actions.
+                See the <a href="https://github.com/bradmontgomery/yaaaalrag/blob/main/CONTRIBUTING.md">contributing guide</a>.
             </p>
         </div>
 

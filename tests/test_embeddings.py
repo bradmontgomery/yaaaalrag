@@ -142,7 +142,7 @@ class TestOllama:
     def test_http_errors(self, post, status, message):
         response = requests.Response()
         response.status_code = status
-        post.return_value.raise_for_status.side_effect = requests.HTTPError(response=response)
+        post.return_value = response
         with pytest.raises(OllamaError, match=message):
             OllamaEmbedder("nomic").embed_many(["hi"])
 

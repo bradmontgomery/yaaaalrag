@@ -1,0 +1,25 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? Include any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `yaaaalrag status`
+      description: Please remove anything private, such as directory names.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: yaaaalrag (`yaaaalrag --version`) and operating system
+      placeholder: yaaaalrag 0.7.0, macOS 26
+    validations:
+      required: true

@@ -35,7 +35,7 @@ vector_index = none
 # sbert: true semantic search via sentence-transformers, fully offline after
 #   the first model download. Recommended default model: all-MiniLM-L6-v2
 #   (see sbert_model below). Install with:
-#   uv tool install 'yaaaalrag[sbert]'
+#   uv tool install --managed-python 'yaaaalrag[sbert]'
 # ollama: semantic search via a local Ollama model/server.
 model = tfidf
 # Where the fitted tfidf embedder is saved
@@ -70,7 +70,7 @@ directories =
 # Supported: .md, .txt, .html, .htm, .pdf, .docx, .xlsx, .pptx, .odt, .ods, .odp
 # Formats other than .md and .txt need optional packages. The extras are html,
 # pdf, docx, xlsx, pptx and odf, or all-formats for everything:
-#   uv tool install 'yaaaalrag[pdf,docx]'
+#   uv tool install --managed-python 'yaaaalrag[pdf,docx]'
 extensions = .md, .txt
 
 # Document chunking. Long documents are split into smaller pieces before

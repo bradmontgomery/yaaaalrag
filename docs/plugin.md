@@ -1,85 +1,47 @@
 # Claude Code Plugin
 
-yaaaalrag can be installed as a [Claude Code plugin](https://docs.anthropic.com/en/docs/claude-code/plugins), giving you:
+The plugin starts the yaaaalrag MCP server for you, and adds a skill that teaches Claude when and how to search your
+notes.
 
-- **Automatic MCP server startup** — the `search_notes` tool is available
-  immediately when the plugin is enabled.
-- **Built-in skill** — Claude auto-activates search when your questions could
-  benefit from your local documents.
-- **One-command install** — no manual MCP configuration needed.
+## Install
 
-## What you still need to do
+1. Install yaaaalrag and index your notes, following the [quick start](../README.md#quick-start). The plugin uses this
+   installation, including its extras and `~/.yaaaalrag/config.ini`.
+2. In Claude Code, run:
 
-The plugin starts the MCP server for you, but it does **not** set up the
-database or ingest your documents. You are responsible for:
-
-1. Installing PostgreSQL 16+ with the pgvector extension
-2. Installing Python 3.11+ and [uv](https://docs.astral.sh/uv/)
-3. Running `uv run setup-db` (creates the database and config file)
-4. Editing `~/.yaaaalrag/config.ini` (set your directories, db connection, etc.)
-5. Running `uv run ingest-notes` (index your documents — re-run periodically)
-6. Optionally installing format-specific dependencies (`uv sync --extra pdf`,
-   `uv sync --extra html`, etc.)
-
-## Installation
-
-### From the marketplace
-
-```
-/plugin marketplace add bradmontgomery/yaaaalrag
-```
-
-### Local testing
-
-From the repo root:
-
-```bash
-claude --plugin-dir .
-```
-
-## First-time setup
-
-1. Install the plugin (see above).
-2. Clone the repo so you can run the setup commands:
-   ```bash
-   git clone https://github.com/bradmontgomery/yaaaalrag.git
-   cd yaaaalrag
-   uv sync
    ```
-3. Initialize the database and config:
-   ```bash
-   uv run setup-db
+   /plugin marketplace add bradmontgomery/yaaaalrag
+   /plugin install yaaaalrag@yaaaalrag
    ```
-4. Edit `~/.yaaaalrag/config.ini` — at minimum set `ingestion.directories` to
-   point at your notes/docs folders.
-5. Ingest your documents:
-   ```bash
-   uv run ingest-notes
-   ```
-6. Start a new Claude Code session. The `search_notes` tool should appear
-   automatically. Ask Claude a question about your notes to verify.
+
+3. Start a new session and ask about something in your notes.
+
+Run `yaaaalrag ingest` again when your notes change. You don't need to restart Claude Code afterwards.
+
+## What Claude can do
+
+The skill lets Claude use the read-only `search_notes` tool. If the server isn't connected, it may run
+`yaaaalrag search` instead. It doesn't grant access to any other command.
+
+Matching excerpts become part of your conversation, so they're sent to Anthropic like anything else you share with
+Claude. Only index what you're comfortable with Claude seeing.
 
 ## Troubleshooting
 
-### "search_notes" tool not appearing
+**The `search_notes` tool doesn't appear.** Run `/mcp` to see the server's state. If it failed to start, check that
+`yaaaalrag status` works in the terminal you start Claude Code from. If that says "command not found", run
+`uv tool update-shell` and open a new terminal.
 
-- Make sure the plugin is enabled: run `/plugin list` and check for `yaaaalrag`.
-- Restart Claude Code after installing the plugin.
+**Searches return an error.** The message says what to do, and is usually a reminder to run `yaaaalrag ingest`. There's
+more detail in `~/.yaaaalrag/yaaaalrag.log`.
 
-### Search returns errors about missing vectorizer
+**Results are poor.** See [choosing an embedder](../README.md#choosing-an-embedder).
 
-- You need to run `uv run ingest-notes` at least once to generate
-  `~/.yaaaalrag/vectorizer.pkl`.
+## Working on the plugin
 
-### Search returns errors about database connection
+From a clone of the repository:
 
-- Verify PostgreSQL is running: `sudo systemctl status postgresql`
-- Check that `~/.yaaaalrag/config.ini` has the correct `database.connection`.
-- Ensure the `notes_rag` database exists: `psql -l`
-
-### No results or low-quality results
-
-- Check that your documents are ingested: `psql notes_rag -c "SELECT COUNT(*) FROM documents;"`
-- Re-run `uv run ingest-notes` if you've added new files.
-- Try different search keywords — TF-IDF is keyword-based by default. Consider
-  configuring `sbert` or `ollama` embeddings for semantic search.
+```bash
+uv tool install --editable .
+claude --plugin-dir .
+```
