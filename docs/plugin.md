@@ -16,12 +16,23 @@ notes.
 
 3. Start a new session and ask about something in your notes.
 
-Run `yaaaalrag ingest` again when your notes change. You don't need to restart Claude Code afterwards.
+Run `yaaaalrag ingest` again when your notes change. You don't need to restart Claude Code afterwards, but you do after
+editing `config.ini`.
+
+## Update
+
+```bash
+uv tool upgrade yaaaalrag
+claude plugin marketplace update yaaaalrag
+claude plugin update yaaaalrag@yaaaalrag
+```
+
+Then restart Claude Code. The [changelog](../CHANGELOG.md) says when an update needs anything else.
 
 ## What Claude can do
 
-The skill lets Claude use the read-only `search_notes` tool. If the server isn't connected, it may run
-`yaaaalrag search` instead. It doesn't grant access to any other command.
+The skill lets Claude use the read-only `search_notes` tool without asking you each time. If the server isn't connected,
+it may run `yaaaalrag search` instead. It doesn't pre-approve any other command.
 
 Matching excerpts become part of your conversation, so they're sent to Anthropic like anything else you share with
 Claude. Only index what you're comfortable with Claude seeing.
@@ -42,6 +53,9 @@ more detail in `~/.yaaaalrag/yaaaalrag.log`.
 From a clone of the repository:
 
 ```bash
-uv tool install --editable .
+uv tool install --managed-python --editable .
 claude --plugin-dir .
 ```
+
+This replaces your installed `yaaaalrag`, including any extras, and searches your real index. To go back, run the install
+command from the quick start again, adding any extras you use.

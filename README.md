@@ -9,8 +9,9 @@ or from any AI assistant that speaks the [Model Context Protocol](https://modelc
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/bradmontgomery/yaaaalrag/blob/main/LICENSE.txt)
 
 - **Runs on your computer.** No accounts, no API keys, no telemetry.
-- **Nothing to set up.** SQLite by default. PostgreSQL with pgvector if you'd rather.
-- **Finds meaning and exact words.** Combines vector and keyword search.
+- **No server needed.** SQLite by default. PostgreSQL with pgvector if you'd rather.
+- **Finds words, and meaning too.** Matches words by default. Add a [local model](#choosing-an-embedder) and "car" also
+  finds "automobile".
 - **Reads your files.** Markdown and plain text, plus HTML, PDF, Office and OpenDocument as optional extras.
 
 ## Quick start
