@@ -12,8 +12,11 @@ permissions:
 
 jobs:
   codeql:
+    # GitHub only accepts results from private repositories with a paid plan
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       security-events: write
     steps:

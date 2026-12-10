@@ -9,7 +9,7 @@ The first public release.
 
 ### Upgrading from 0.6
 
-1. Install with `uv tool install yaaaalrag`, plus any extras you use.
+1. Install with `uv tool install --managed-python yaaaalrag`, plus any extras you use.
 2. In `~/.yaaaalrag/config.ini`, move any comment that follows a value onto its own line. Change `log_file` to
    `yaaaalrag.log` to keep the log private.
 3. If you relied on notes repositories being updated automatically, set `git_pull = true` under `[ingestion]`.

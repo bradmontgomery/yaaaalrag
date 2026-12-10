@@ -18,9 +18,12 @@ or from any AI assistant that speaks the [Model Context Protocol](https://modelc
 You need macOS or Linux, and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
 ```bash
-uv tool install yaaaalrag
+uv tool install --managed-python yaaaalrag
 yaaaalrag setup
 ```
+
+`--managed-python` makes uv use its own build of Python. Some others, including the python.org installer for macOS, lack
+the SQLite feature that yaaaalrag needs.
 
 Open `~/.yaaaalrag/config.ini` and list your notes directories, one per line:
 
@@ -98,7 +101,7 @@ Markdown (`.md`) and plain text (`.txt`) work out of the box. Others need an ext
 | `all-formats` | Everything above |
 
 ```bash
-uv tool install 'yaaaalrag[pdf,docx]'
+uv tool install --managed-python 'yaaaalrag[pdf,docx]'
 ```
 
 Each install replaces the last, so list every extra you want. Then add the extensions to your config:
@@ -123,7 +126,7 @@ The embedder decides what counts as similar.
 For anything beyond a quick try, `sbert` gives noticeably better results:
 
 ```bash
-uv tool install 'yaaaalrag[sbert]'
+uv tool install --managed-python 'yaaaalrag[sbert]'
 ```
 
 ```ini
@@ -180,7 +183,7 @@ SQLite is a good choice up to around 100,000 chunks. To use PostgreSQL 16+ with
 [pgvector](https://github.com/pgvector/pgvector) instead:
 
 ```bash
-uv tool install 'yaaaalrag[postgresql]'
+uv tool install --managed-python 'yaaaalrag[postgresql]'
 ```
 
 ```ini
