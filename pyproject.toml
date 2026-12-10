@@ -81,3 +81,8 @@ fail_under = 80
 precision = 2
 show_missing = true
 skip_covered = false
+
+[tool.uv]
+# Some other builds of Python, such as the python.org installer for macOS, lack the SQLite
+# extension support that sqlite-vec needs
+python-preference = "only-managed"
