@@ -206,6 +206,26 @@ def test_ivfflat_index_is_created_once_there_is_data(tmp_path, pg_dsn):
         backend.close(conn)
 
 
+def test_missing_postgresql_database_is_created(tmp_path, pg_dsn):
+    import psycopg2
+    from psycopg2.extensions import make_dsn
+
+    name = "yaaaalrag_test_created"
+    admin = psycopg2.connect(pg_dsn)
+    admin.autocommit = True
+    try:
+        with admin.cursor() as cur:
+            cur.execute(f"DROP DATABASE IF EXISTS {name}")
+            backend = get_backend(make_config(tmp_path, "postgresql", db_connection=make_dsn(pg_dsn, dbname=name)))
+            backend.setup_database(3)
+            conn = backend.connect()
+            assert backend.get_index_info(conn).dimension == 3
+            backend.close(conn)
+            cur.execute(f"DROP DATABASE {name}")
+    finally:
+        admin.close()
+
+
 @pytest.mark.parametrize(("quantization", "bytes_per_vector"), [("none", 64), ("int8", 16), ("binary", 2)])
 def test_sqlite_quantization_shrinks_storage_and_still_ranks(tmp_path, quantization, bytes_per_vector):
     backend = SQLiteBackend(make_config(tmp_path, vector_quantization=quantization))
@@ -279,7 +299,7 @@ def test_sqlite_without_extension_support_explains_the_fix(tmp_path, monkeypatch
             pass
 
     monkeypatch.setattr(sqlite3, "connect", NoExtensions)
-    with pytest.raises(MissingDependencyError, match="uv python install"):
+    with pytest.raises(MissingDependencyError, match="--managed-python"):
         SQLiteBackend(make_config(tmp_path)).connect()
 
 

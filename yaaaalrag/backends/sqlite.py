@@ -47,7 +47,7 @@ class SQLiteBackend:
             conn.close()
             raise MissingDependencyError(
                 "This Python was built without SQLite extension support, which yaaaalrag needs. "
-                "Use a Python installed by uv ('uv python install') or Homebrew instead."
+                "Reinstall it with uv's own Python: uv tool install --managed-python yaaaalrag"
             ) from e
         return conn
 
