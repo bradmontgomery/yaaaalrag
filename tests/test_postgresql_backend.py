@@ -4,10 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-# Skip all tests in this module if psycopg2 is not installed
-psycopg2 = pytest.importorskip("psycopg2")
-
-from yaaaalrag.backends.postgresql import PostgreSQLBackend  # noqa: E402
+from yaaaalrag.backends.postgresql import PostgreSQLBackend
 
 
 @pytest.fixture
@@ -127,9 +124,11 @@ def test_insert_documents(backend):
         ("/path/2.md", "content2", "hash2", [0.3, 0.4], '{"size": 200}'),
     ]
 
-    backend.insert_documents(mock_conn, batch)
+    with patch("yaaaalrag.backends.postgresql.psycopg2.extras.execute_values") as mock_execute_values:
+        backend.insert_documents(mock_conn, batch)
 
-    # Verify execute_values was called
+    mock_execute_values.assert_called_once()
+    assert mock_execute_values.call_args[0][2] == batch
     mock_conn.commit.assert_called_once()
 
 

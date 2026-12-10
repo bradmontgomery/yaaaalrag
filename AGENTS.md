@@ -54,7 +54,7 @@ YAAAALRAG is a completely offline RAG (Retrieval-Augmented Generation) system th
 - **Offline-first**: No external API calls required. Sentence-transformers downloads the model on first use, then runs fully offline
 - **Embedding options**: TF-IDF (default, keyword-based), sbert (semantic, offline after first download), Ollama (semantic, requires running server)
 - **Database backends**: SQLite + sqlite-vec (default, no setup) or PostgreSQL 16+ with pgvector extension
-- **Python 3.13+**: Required for modern type hints and features
+- **Python 3.11+**: CI tests every supported version
 
 ## Common Tasks
 

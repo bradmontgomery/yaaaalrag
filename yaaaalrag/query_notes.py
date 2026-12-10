@@ -23,8 +23,10 @@ def run_query(query: str, limit: int, config_path: Path) -> str:
     cfg = Config(config_path)
 
     embedder_model = cfg.embedder_model
-    embedder_identifier = cfg.ollama_model if embedder_model == "ollama" else (
-        cfg.sbert_model if embedder_model == "sbert" else embedder_model
+    embedder_identifier = (
+        cfg.ollama_model
+        if embedder_model == "ollama"
+        else (cfg.sbert_model if embedder_model == "sbert" else embedder_model)
     )
 
     embedder = load_embedder(embedder_model, cfg.embedder_path)
@@ -58,8 +60,7 @@ def run_query(query: str, limit: int, config_path: Path) -> str:
         return "No results found"
 
     return "\n\n".join(
-        f"File: {r[0]}\n{score_label}: {r[2]:.3f}\n{r[1][:500]}{('...' if len(r[1]) > 500 else '')}"
-        for r in results
+        f"File: {r[0]}\n{score_label}: {r[2]:.3f}\n{r[1][:500]}{('...' if len(r[1]) > 500 else '')}" for r in results
     )
 
 

@@ -3,12 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-# Skip tests that use psycopg2 mocking when psycopg2 is not installed
-pytestmark = pytest.mark.skipif(
-    not pytest.importorskip("psycopg2", reason="requires psycopg2"), reason="requires psycopg2"
-)
-
-from yaaaalrag import ingest_notes  # noqa: E402
+from yaaaalrag import ingest_notes
 
 
 @pytest.fixture
@@ -97,23 +92,14 @@ def test_document_generator_skips_extraction_errors(tmp_path):
     assert str(bad_file) not in paths
 
 
-def test_get_existing_hashes_empty(mock_db_connection):
-    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
-    mock_cur.fetchall.return_value = []
+def test_get_existing_hashes_delegates_to_backend():
+    backend = MagicMock()
+    backend.get_existing_hashes.return_value = {"/path/to/file1.md": "hash1"}
 
-    hashes = ingest_notes.get_existing_hashes(mock_db_connection)
-    assert hashes == {}
+    hashes = ingest_notes.get_existing_hashes(backend, "conn")
 
-
-def test_get_existing_hashes_populated(mock_db_connection):
-    mock_cur = mock_db_connection.cursor.return_value.__enter__.return_value
-    mock_cur.fetchall.return_value = [
-        ("/path/to/file1.md", "hash1"),
-        ("/path/to/file2.md", "hash2"),
-    ]
-
-    hashes = ingest_notes.get_existing_hashes(mock_db_connection)
-    assert hashes == {"/path/to/file1.md": "hash1", "/path/to/file2.md": "hash2"}
+    assert hashes == {"/path/to/file1.md": "hash1"}
+    backend.get_existing_hashes.assert_called_once_with("conn")
 
 
 @patch("yaaaalrag.ingest_notes.document_generator")
