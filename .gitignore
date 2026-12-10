@@ -29,7 +29,6 @@ env/
 *~
 .DS_Store
 .kiro-chat
-vectorizer.pkl
 config.ini
 *.log
 .pytest_cache/

@@ -1,0 +1,15 @@
+{
+  "name": "yaaaalrag",
+  "description": "Private, offline search over your own notes and documents",
+  "owner": {
+    "name": "Brad Montgomery",
+    "url": "https://github.com/bradmontgomery"
+  },
+  "plugins": [
+    {
+      "name": "yaaaalrag",
+      "source": "./",
+      "description": "Private, offline search over your own notes and documents"
+    }
+  ]
+}

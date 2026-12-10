@@ -1,9 +1,12 @@
 {
   "name": "yaaaalrag",
-  "description": "Local-first RAG: semantic search over your documents using PostgreSQL + pgvector",
-  "version": "0.6.0",
+  "description": "Private, offline search over your own notes and documents",
+  "version": "0.7.0",
   "author": {
     "name": "Brad Montgomery",
     "url": "https://github.com/bradmontgomery"
-  }
+  },
+  "homepage": "https://github.com/bradmontgomery/yaaaalrag",
+  "repository": "https://github.com/bradmontgomery/yaaaalrag",
+  "license": "Apache-2.0"
 }
