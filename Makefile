@@ -1,13 +1,18 @@
-.PHONY: install test lint format coverage clean
+.PHONY: install test lint check format coverage clean
 
 install:
-	uv sync --extra dev
+	uv sync
 
 test:
 	uv run pytest
 
 lint:
 	uv run ruff check .
+
+check:
+	uv run ruff check .
+	uv run ruff format --check .
+	uv run pytest
 
 format:
 	uv run ruff format .

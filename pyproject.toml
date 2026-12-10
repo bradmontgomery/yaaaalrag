@@ -3,7 +3,7 @@ name = "yaaaalrag"
 version = "0.6.0"
 description = "A locally running MCP for RAG-like information retreival."
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 dependencies = [
     "sqlite-vec",
@@ -30,18 +30,20 @@ all-formats = [
     "python-pptx",
     "odfpy",
 ]
+
+[dependency-groups]
 dev = [
     "ruff",
     "pytest",
     "pytest-asyncio",
     "pytest-cov",
+    "psycopg2-binary",
     "beautifulsoup4",
     "pdfplumber",
     "python-docx",
     "openpyxl",
     "python-pptx",
     "odfpy",
-    "sentence-transformers",
 ]
 
 [project.scripts]
@@ -75,6 +77,12 @@ source = ["yaaaalrag"]
 omit = ["*/tests/*", "*/__pycache__/*"]
 
 [tool.coverage.report]
+fail_under = 80
 precision = 2
 show_missing = true
 skip_covered = false
+
+[tool.uv]
+# Some other builds of Python, such as the python.org installer for macOS, lack the SQLite
+# extension support that sqlite-vec needs
+python-preference = "only-managed"

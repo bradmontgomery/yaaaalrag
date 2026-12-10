@@ -14,7 +14,7 @@ The plugin starts the MCP server for you, but it does **not** set up the
 database or ingest your documents. You are responsible for:
 
 1. Installing PostgreSQL 16+ with the pgvector extension
-2. Installing Python 3.13+ and [uv](https://docs.astral.sh/uv/)
+2. Installing Python 3.11+ and [uv](https://docs.astral.sh/uv/)
 3. Running `uv run setup-db` (creates the database and config file)
 4. Editing `~/.yaaaalrag/config.ini` (set your directories, db connection, etc.)
 5. Running `uv run ingest-notes` (index your documents — re-run periodically)

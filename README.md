@@ -3,7 +3,7 @@
 ## yet another attempt at a local RAG / MCP server
 
 [![Tests](https://github.com/bradmontgomery/yaaaalrag/actions/workflows/test.yml/badge.svg)](https://github.com/bradmontgomery/yaaaalrag/actions/workflows/test.yml)
-[![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
 A completely offline RAG (Retrieval-Augmented Generation) system that provides semantic search over your
@@ -11,7 +11,7 @@ documents through the Model Context Protocol (MCP).
 
 ## Prerequisites
 
-- Python 3.13+
+- Python 3.11+
 - uv (Python package manager)
 - **Optional:** PostgreSQL 16+ with pgvector extension (if using PostgreSQL backend)
 
@@ -196,7 +196,7 @@ your knowledge base.
 intelligent search skill that activates when your questions could benefit from
 local documents.
 
-**What you still need:** Python 3.13+ with uv, and the
+**What you still need:** Python 3.11+ with uv, and the
 initial setup steps above (setup-db, config, ingest-notes). PostgreSQL is optional
 (SQLite is used by default).
 
