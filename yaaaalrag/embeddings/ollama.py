@@ -62,8 +62,8 @@ class OllamaEmbedder:
                 "Raise ollama_timeout if the model is slow to load."
             ) from e
         except requests.HTTPError as e:
-            hint = f" Try 'ollama pull {self._model}'." if e.response.status_code == 404 else ""
-            raise OllamaError(f"Ollama returned HTTP {e.response.status_code} {e.response.reason}.{hint}") from e
+            hint = f" Try 'ollama pull {self._model}'." if response.status_code == 404 else ""
+            raise OllamaError(f"Ollama returned HTTP {response.status_code} {response.reason}.{hint}") from e
         except (requests.RequestException, KeyError, TypeError, ValueError) as e:
             raise OllamaError(f"Ollama returned an unexpected response: {e!r}") from e
         if len(embeddings) != len(texts) or not all(embeddings):
