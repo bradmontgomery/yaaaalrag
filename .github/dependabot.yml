@@ -9,6 +9,10 @@ updates:
     groups:
       python:
         patterns: ["*"]
+    ignore:
+      # Moving to mcp 2 needs code changes and testing of its own
+      - dependency-name: mcp
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
