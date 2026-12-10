@@ -28,7 +28,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "mcp>=1.24,<2",
+    "mcp>=1.24,<3",
     "numpy>=1.26",
     "requests>=2.33",
     "rich>=13",
