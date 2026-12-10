@@ -1,136 +1,128 @@
 """Base protocol for vector database backends."""
 
-from typing import Any, Protocol
+from collections.abc import Iterable, Sequence
+from typing import Any, NamedTuple, Protocol
+
+from yaaaalrag.index_info import IndexInfo
+
+
+class Chunk(NamedTuple):
+    """One stored row: a piece of a document and its vector.
+
+    All chunks of a file share file_path and content_hash.
+    """
+
+    file_path: str
+    content: str
+    content_hash: str
+    embedding: Sequence[float]
+    metadata: str
+
+
+class SearchHit(NamedTuple):
+    """One search result. Higher scores are better; the scale depends on the search type."""
+
+    file_path: str
+    content: str
+    score: float
+
+
+class StoredChunk(NamedTuple):
+    """A stored row without its vector."""
+
+    file_path: str
+    content: str
+    content_hash: str
+    metadata: str
 
 
 class VectorDatabase(Protocol):
-    """Protocol for vector database backends.
+    """Operations every vector store must provide.
 
-    All backend implementations must follow this interface to provide
-    consistent database operations across different vector stores.
+    Reads and writes raise the driver's own exceptions on failure. Never turn a database error
+    into an empty result: callers would take it to mean "nothing is indexed".
     """
 
     def connect(self) -> Any:
-        """Establish database connection.
-
-        Returns:
-            Connection object (type varies by backend)
-        """
+        """Open a connection, to be closed with close()."""
         ...
 
     def setup_database(self, embedding_dim: int) -> None:
-        """Create tables, indexes, and extensions.
-
-        Args:
-            embedding_dim: Dimension of embedding vectors
-        """
+        """Create the database, tables and indexes if they don't exist."""
         ...
 
-    def insert_documents(self, conn: Any, batch: list[tuple]) -> None:
-        """Batch insert documents with embeddings.
+    def get_index_info(self, conn: Any) -> IndexInfo:
+        """Return what the index was built with.
 
-        Args:
-            conn: Database connection
-            batch: List of tuples containing (file_path, content, content_hash, embedding, metadata)
-        """
-        ...
-
-    def delete_documents(self, conn: Any, file_paths: list[str]) -> None:
-        """Delete documents by file path.
-
-        Args:
-            conn: Database connection
-            file_paths: List of file paths to delete
+        Raises:
+            IndexNotReadyError: If the tables are missing or from an older version
         """
         ...
 
     def get_existing_hashes(self, conn: Any) -> dict[str, str]:
-        """Retrieve file_path: content_hash mapping.
+        """Return a file_path: content_hash mapping of everything indexed."""
+        ...
+
+    def get_chunks(self, conn: Any, file_path: str) -> list[StoredChunk]:
+        """Return the stored chunks of one file, in document order."""
+        ...
+
+    def apply_changes(
+        self,
+        conn: Any,
+        info: IndexInfo,
+        *,
+        delete_paths: Iterable[str] = (),
+        chunks: Iterable[Chunk] = (),
+        replace_all: bool = False,
+    ) -> int:
+        """Delete files, insert chunks and record the index origin in one transaction.
+
+        Either everything is applied or nothing is. Chunks with an all-zero embedding have no
+        direction to compare, so they are stored for lexical search only.
 
         Args:
             conn: Database connection
+            info: Origin to record for the resulting index
+            delete_paths: Files whose chunks should be removed first
+            chunks: Rows to insert. May be a generator; it's consumed inside the transaction
+            replace_all: Remove every existing row first
 
         Returns:
-            Dictionary mapping file paths to content hashes
+            Number of chunks inserted
         """
         ...
 
-    def search(self, conn: Any, embedding: list[float], limit: int) -> list[tuple[str, str, float]]:
-        """Perform vector similarity search.
-
-        Args:
-            conn: Database connection
-            embedding: Query embedding vector
-            limit: Maximum number of results
-
-        Returns:
-            List of tuples containing (file_path, content, similarity_score)
-        """
+    def search(self, conn: Any, embedding: Sequence[float], limit: int) -> list[SearchHit]:
+        """Return the chunks most similar to a non-zero embedding, best first."""
         ...
 
-    def search_lexical(self, conn: Any, query: str, limit: int) -> list[tuple[str, str, float]]:
-        """Perform lexical (BM25/full-text) search.
+    def search_lexical(self, conn: Any, query: str, limit: int) -> list[SearchHit]:
+        """Return the chunks that best match the words in a query, best first.
 
-        Args:
-            conn: Database connection
-            query: Query text
-            limit: Maximum number of results
-
-        Returns:
-            List of tuples containing (file_path, content, rank_score).
-            Returns an empty list if lexical search is unavailable (e.g.
-            FTS5 not compiled into the local sqlite3 build).
+        Any word may match. Returns an empty list if the query has no words or the database
+        was built without full-text search.
         """
         ...
 
     def truncate_documents(self, conn: Any) -> None:
-        """Delete all rows from the documents table (and any lexical index),
-        keeping the schema and indexes in place. Also clears the recorded
-        embedder identity, since the data it described no longer exists.
-
-        Args:
-            conn: Database connection
-        """
+        """Delete all rows, keeping the schema, and clear the recorded embedder."""
         ...
 
     def drop_all(self, conn: Any) -> None:
-        """Drop all tables/indexes/triggers this backend created.
-
-        Used before setup_database() to force a true schema rebuild (e.g. to
-        pick up a schema change like removing SQLite's file_path UNIQUE
-        constraint), since CREATE TABLE IF NOT EXISTS alone won't alter an
-        existing table's definition.
-
-        Args:
-            conn: Database connection
-        """
-        ...
-
-    def get_embedder_info(self, conn: Any) -> dict | None:
-        """Retrieve the embedder identity recorded at the last successful ingestion.
-
-        Args:
-            conn: Database connection
-
-        Returns:
-            Dict with keys 'embedder', 'model', 'dimension', or None if no
-            ingestion has recorded one yet.
-        """
-        ...
-
-    def set_embedder_info(self, conn: Any, info: dict) -> None:
-        """Record the embedder identity used for the current data.
-
-        Args:
-            conn: Database connection
-            info: Dict with keys 'embedder', 'model', 'dimension'
-        """
+        """Drop every table this backend created, including those from older versions."""
         ...
 
     def close(self, conn: Any) -> None:
-        """Close connection and cleanup.
-
-        Args:
-            conn: Database connection
-        """
+        """Close a connection."""
         ...
+
+
+def validate_dimension(embedding_dim: int) -> None:
+    """Check a vector dimension before it's interpolated into DDL.
+
+    Raises:
+        ValueError: If it isn't an integer from 1 to 10000
+    """
+    if not isinstance(embedding_dim, int) or not 0 < embedding_dim <= 10000:
+        raise ValueError(f"Invalid embedding dimension: {embedding_dim}")

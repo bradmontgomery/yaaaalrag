@@ -31,7 +31,7 @@ class DocxExtractor:
     """Extracts text from Microsoft Word documents (.docx).
 
     Extracts paragraph text from .docx files.
-    Requires the python-docx package: pip install yaaaalrag[docx]
+    Requires the python-docx package, from the 'docx' extra
     """
 
     @property
@@ -54,10 +54,10 @@ class DocxExtractor:
         if not HAS_DOCX:
             raise ExtractionError(
                 file_path,
-                "python-docx is required for .docx extraction. Install it with: pip install yaaaalrag[docx]",
+                "python-docx is required for .docx extraction. Install the 'docx' extra: yaaaalrag[docx]",
             )
         try:
-            doc = docx.Document(file_path)
+            doc = docx.Document(str(file_path))
             paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
             return "\n\n".join(paragraphs)
         except ExtractionError:
@@ -70,7 +70,7 @@ class XlsxExtractor:
     """Extracts text from Microsoft Excel spreadsheets (.xlsx).
 
     Reads cell values from all sheets.
-    Requires the openpyxl package: pip install yaaaalrag[xlsx]
+    Requires the openpyxl package, from the 'xlsx' extra
     """
 
     @property
@@ -93,21 +93,21 @@ class XlsxExtractor:
         if not HAS_OPENPYXL:
             raise ExtractionError(
                 file_path,
-                "openpyxl is required for .xlsx extraction. Install it with: pip install yaaaalrag[xlsx]",
+                "openpyxl is required for .xlsx extraction. Install the 'xlsx' extra: yaaaalrag[xlsx]",
             )
         try:
-            wb = openpyxl.load_workbook(file_path, read_only=True, data_only=True)
-            sheets = []
-            for sheet_name in wb.sheetnames:
-                ws = wb[sheet_name]
-                rows = []
-                for row in ws.iter_rows(values_only=True):
-                    cell_values = [str(cell) for cell in row if cell is not None]
-                    if cell_values:
-                        rows.append("\t".join(cell_values))
-                if rows:
-                    sheets.append(f"[Sheet: {sheet_name}]\n" + "\n".join(rows))
-            wb.close()
+            with file_path.open("rb") as f:
+                wb = openpyxl.load_workbook(f, read_only=True, data_only=True)
+                sheets = []
+                for sheet_name in wb.sheetnames:
+                    ws = wb[sheet_name]
+                    rows = []
+                    for row in ws.iter_rows(values_only=True):
+                        cell_values = [str(cell) for cell in row if cell is not None]
+                        if cell_values:
+                            rows.append("\t".join(cell_values))
+                    if rows:
+                        sheets.append(f"[Sheet: {sheet_name}]\n" + "\n".join(rows))
             return "\n\n".join(sheets)
         except ExtractionError:
             raise
@@ -119,7 +119,7 @@ class PptxExtractor:
     """Extracts text from Microsoft PowerPoint presentations (.pptx).
 
     Reads text from all slides and text frames.
-    Requires the python-pptx package: pip install yaaaalrag[pptx]
+    Requires the python-pptx package, from the 'pptx' extra
     """
 
     @property
@@ -142,10 +142,10 @@ class PptxExtractor:
         if not HAS_PPTX:
             raise ExtractionError(
                 file_path,
-                "python-pptx is required for .pptx extraction. Install it with: pip install yaaaalrag[pptx]",
+                "python-pptx is required for .pptx extraction. Install the 'pptx' extra: yaaaalrag[pptx]",
             )
         try:
-            prs = Presentation(file_path)
+            prs = Presentation(str(file_path))
             slides = []
             for i, slide in enumerate(prs.slides, 1):
                 texts = []

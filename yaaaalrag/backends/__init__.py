@@ -1,49 +1,28 @@
-"""Database backend registry and factory."""
+"""Database backend factory."""
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from yaaaalrag.backends.base import VectorDatabase
-    from yaaaalrag.config import Config
+from yaaaalrag.backends.base import Chunk, SearchHit, StoredChunk, VectorDatabase
+from yaaaalrag.config import Config
+from yaaaalrag.errors import MissingDependencyError
 
 
-def get_backend(backend_type: str, config: "Config") -> "VectorDatabase":
-    """Get database backend instance.
-
-    Args:
-        backend_type: Type of backend ('sqlite' or 'postgresql')
-        config: Configuration object
-
-    Returns:
-        VectorDatabase backend instance
+def get_backend(config: Config) -> VectorDatabase:
+    """Create the configured database backend.
 
     Raises:
-        ValueError: If backend_type is not registered
-        ImportError: If required backend dependencies are not installed
+        MissingDependencyError: If the backend's driver isn't installed
     """
-    # Import backends here to avoid circular imports and dependency issues
-    from yaaaalrag.backends.sqlite import SQLiteBackend
+    # Imported on demand so a missing driver only matters to those who need it
+    if config.backend_type == "sqlite":
+        from yaaaalrag.backends.sqlite import SQLiteBackend
 
-    _BACKEND_REGISTRY = {
-        "sqlite": SQLiteBackend,
-    }
-
-    # Try to import PostgreSQL backend (requires psycopg2)
+        return SQLiteBackend(config)
     try:
         from yaaaalrag.backends.postgresql import PostgreSQLBackend
-
-        _BACKEND_REGISTRY["postgresql"] = PostgreSQLBackend
-    except ImportError as exc:
-        # PostgreSQL backend not available (psycopg2 not installed)
-        if backend_type == "postgresql":
-            raise ImportError("PostgreSQL backend requires psycopg2 to be installed.") from exc
-
-    if backend_type not in _BACKEND_REGISTRY:
-        available = ", ".join(_BACKEND_REGISTRY.keys())
-        raise ValueError(f"Unknown backend: {backend_type}. Available: {available}")
-
-    backend_class = _BACKEND_REGISTRY[backend_type]
-    return backend_class(config)
+    except ImportError as e:
+        raise MissingDependencyError(
+            "The PostgreSQL backend needs psycopg2. Install the 'postgresql' extra: yaaaalrag[postgresql]"
+        ) from e
+    return PostgreSQLBackend(config)
 
 
-__all__ = ["get_backend"]
+__all__ = ["Chunk", "SearchHit", "StoredChunk", "VectorDatabase", "get_backend"]

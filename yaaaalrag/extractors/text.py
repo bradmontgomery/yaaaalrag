@@ -29,8 +29,7 @@ class TextExtractor:
             ExtractionError: If the file cannot be read
         """
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                return f.read()
+            return file_path.read_text(encoding="utf-8")
         except UnicodeDecodeError as e:
             raise ExtractionError(file_path, f"Encoding error: {e}") from e
         except PermissionError as e:

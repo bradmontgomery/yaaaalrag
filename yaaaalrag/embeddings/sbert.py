@@ -1,115 +1,53 @@
 """Sentence-transformers (SBERT) embedder implementation."""
 
-import json
 import logging
-from pathlib import Path
+from collections.abc import Sequence
+from typing import Any
+
+from yaaaalrag.errors import MissingDependencyError
 
 logger = logging.getLogger(__name__)
 
 
 class SBERTEmbedder:
-    """Text embedder using sentence-transformers for local semantic embeddings.
+    """Semantic embedder that runs a sentence-transformers model locally.
 
-    Uses pretrained models from HuggingFace (cached locally after first download).
+    The model is downloaded from Hugging Face the first time it's used. After that it's read
+    from the local cache without contacting the network.
     """
 
     def __init__(self, model_name: str = "all-MiniLM-L6-v2") -> None:
-        """Initialize SBERT embedder.
-
-        Args:
-            model_name: HuggingFace model name (default: all-MiniLM-L6-v2)
-        """
+        """Create an embedder. The model is loaded on first use."""
         self._model_name = model_name
-        self._model = None
-        self._dimension: int | None = None
-        self._fitted = False
+        self._model: Any = None
+
+    @property
+    def fingerprint(self) -> str:
+        """Identifies the model."""
+        return f"sbert:{self._model_name}"
 
     @property
     def dimension(self) -> int:
-        """Dimension of the embedding vectors."""
-        if self._dimension is None:
-            raise RuntimeError("Dimension not determined. Call fit() first to determine embedding dimension.")
-        return self._dimension
+        """Length of the vectors."""
+        return len(self.embed_many(["dimension probe"])[0])
 
-    def _load_model(self):
-        """Load the sentence-transformers model."""
+    def embed_many(self, texts: Sequence[str]) -> list[list[float]]:
+        """Embed several texts in one batch."""
+        if not texts:
+            return []
+        return self._load_model().encode(list(texts), show_progress_bar=False).tolist()
+
+    def _load_model(self) -> Any:
         if self._model is None:
-            from sentence_transformers import SentenceTransformer
-
-            self._model = SentenceTransformer(self._model_name)
+            try:
+                from sentence_transformers import SentenceTransformer
+            except ImportError as e:
+                raise MissingDependencyError(
+                    "The sbert embedder needs sentence-transformers. Install the 'sbert' extra: yaaaalrag[sbert]"
+                ) from e
+            try:
+                self._model = SentenceTransformer(self._model_name, local_files_only=True)
+            except (OSError, ValueError):
+                logger.info("Model %s isn't cached, downloading it", self._model_name)
+                self._model = SentenceTransformer(self._model_name)
         return self._model
-
-    def fit(self, documents) -> None:
-        """Fit the embedder by loading the model and determining dimension.
-
-        Args:
-            documents: Iterable of text documents (only first one is used)
-
-        Raises:
-            ValueError: If documents iterable is empty
-        """
-        doc_iter = iter(documents)
-        try:
-            first_document = next(doc_iter)
-        except StopIteration:
-            raise ValueError("At least one document is required to fit the embedder")
-
-        model = self._load_model()
-        sample_embedding = model.encode(first_document)
-        self._dimension = len(sample_embedding)
-        self._fitted = True
-        logger.info(f"SBERT embedder fitted. Model: {self._model_name}, dimension: {self._dimension}")
-
-    def embed(self, text: str) -> list[float]:
-        """Embed text using sentence-transformers.
-
-        Args:
-            text: Text to embed
-
-        Returns:
-            List of floats representing the embedding
-        """
-        if not self._fitted:
-            raise RuntimeError("Embedder not fitted. Call fit() first.")
-        model = self._load_model()
-        return model.encode(text).tolist()
-
-    def save(self, path: Path) -> None:
-        """Save embedder configuration to disk.
-
-        The actual model is cached by HuggingFace Hub, so we only save metadata.
-
-        Args:
-            path: Path where to save the embedder configuration
-        """
-        if not self._fitted:
-            raise RuntimeError("Embedder not fitted. Call fit() first.")
-
-        path.parent.mkdir(parents=True, exist_ok=True)
-        config = {"model_name": self._model_name, "dimension": self._dimension}
-        with open(path, "w") as f:
-            json.dump(config, f)
-        logger.info(f"SBERT embedder configuration saved to {path}")
-
-    @classmethod
-    def load(cls, path: Path) -> "SBERTEmbedder":
-        """Load an embedder configuration from disk.
-
-        Args:
-            path: Path to the saved embedder configuration
-
-        Returns:
-            Loaded SBERTEmbedder instance
-        """
-        if not path.exists():
-            raise FileNotFoundError(f"Embedder file not found: {path}")
-
-        with open(path) as f:
-            config = json.load(f)
-
-        embedder = cls(model_name=config["model_name"])
-        embedder._dimension = config["dimension"]
-        embedder._fitted = True
-        embedder._load_model()
-        logger.info(f"SBERT embedder loaded from {path}")
-        return embedder

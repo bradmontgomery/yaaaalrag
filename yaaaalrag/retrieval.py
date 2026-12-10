@@ -1,12 +1,27 @@
-"""Hybrid retrieval: Reciprocal Rank Fusion of dense and lexical result sets."""
+"""Hybrid retrieval: query parsing, and fusion of dense and lexical result sets."""
+
+import re
+
+from yaaaalrag.backends.base import SearchHit
+
+MAX_QUERY_TERMS = 64
+
+
+def query_terms(query: str) -> list[str]:
+    """Split a query into unique lowercase words, safe to quote in a full-text query.
+
+    Punctuation only separates words, so input like "covid-19" or "what's" can't be read as
+    search operators by SQLite FTS5 or PostgreSQL.
+    """
+    return list(dict.fromkeys(re.findall(r"\w+", query.lower())))[:MAX_QUERY_TERMS]
 
 
 def reciprocal_rank_fusion(
-    dense_results: list[tuple[str, str, float]],
-    lexical_results: list[tuple[str, str, float]],
+    dense_results: list[SearchHit],
+    lexical_results: list[SearchHit],
     k: int = 60,
     limit: int = 5,
-) -> list[tuple[str, str, float]]:
+) -> list[SearchHit]:
     """Fuse dense (vector) and lexical (BM25) search results via RRF.
 
     Each result list is a ranked list of (file_path, content, score) tuples,
@@ -25,13 +40,11 @@ def reciprocal_rank_fusion(
         A result present in only one list is still included.
     """
     scores: dict[tuple[str, str], float] = {}
-    content_by_key: dict[tuple[str, str], tuple[str, str]] = {}
 
     for results in (dense_results, lexical_results):
         for rank, (file_path, content, _score) in enumerate(results, start=1):
             key = (file_path, content)
             scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank)
-            content_by_key[key] = (file_path, content)
 
     ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
-    return [(file_path, content, score) for (file_path, content), score in ranked[:limit]]
+    return [SearchHit(file_path, content, score) for (file_path, content), score in ranked[:limit]]

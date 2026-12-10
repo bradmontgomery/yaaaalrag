@@ -1,16 +1,18 @@
+# YAAAALRAG configuration. Comments must be on their own line.
+# Relative paths are relative to this file's directory, and ~ is your home directory.
+
 [database]
 # Backend type: sqlite (default) or postgresql
 backend = sqlite
 
 # SQLite configuration (used when backend = sqlite)
-# Path can be absolute or relative to ~/.yaaaalrag/
 sqlite_path = notes.db
 
-# Vector quantization for SQLite (optional, uses lower-precision modes)
-# Options: none (default), int8, binary
-# none: Full precision float32
-# int8: 8-bit quantization with minimal quality loss
-# binary: 1-bit quantization with significant quality loss
+# How SQLite stores vectors: none (default), int8 or binary.
+# none:   full precision, 4 bytes per dimension
+# int8:   4x smaller, with very little quality loss
+# binary: 32x smaller, with noticeable quality loss. Not suited to tfidf.
+# Changing this requires 'yaaaalrag reset --recreate' and then 'yaaaalrag ingest'.
 vector_quantization = none
 
 # PostgreSQL configuration (used when backend = postgresql)
@@ -32,21 +34,23 @@ vector_index = none
 #   semantic/paraphrase queries.
 # sbert: true semantic search via sentence-transformers, fully offline after
 #   the first model download. Recommended default model: all-MiniLM-L6-v2
-#   (see sbert_model below). Install with: pip install yaaaalrag[sbert]
+#   (see sbert_model below). Install with:
+#   uv tool install 'yaaaalrag[sbert]'
 # ollama: semantic search via a local Ollama model/server.
 model = tfidf
-# Path to save/load the fitted embedder (relative to ~/.yaaaalrag/)
-vectorizer_path = vectorizer.pkl
+# Where the fitted tfidf embedder is saved
+vectorizer_path = embedder.json
 
 # TF-IDF vocabulary size (only used if model = tfidf). This also sets the
 # stored vector's dimension. The default of 384 is intentionally small so it
 # fits alongside sbert's default dimension, but it's lossy on larger corpora
 # (many documents collide into near-identical vectors). Raise it for bigger
 # note collections. Changing this value changes the vector width, so it
-# requires 'reset-db --recreate' before re-ingesting.
+# requires 'yaaaalrag reset --recreate' before re-ingesting.
 tfidf_max_features = 384
 
-# Ollama configuration (only needed if model = ollama)
+# Ollama configuration (only needed if model = ollama). Your documents are sent
+# to this address, so keep it on a machine you trust.
 # ollama_model = embeddinggemma:latest
 # ollama_base_url = http://127.0.0.1:11434
 # ollama_timeout = 30
@@ -57,20 +61,16 @@ tfidf_max_features = 384
 # sbert_model = all-MiniLM-L6-v2
 
 [ingestion]
+# One directory per line, indented. Hidden files and folders are skipped.
 directories =
     /path/to/your/notes
     /path/to/your/wiki
 
 # File extensions to index (comma-separated, default: .md, .txt)
 # Supported: .md, .txt, .html, .htm, .pdf, .docx, .xlsx, .pptx, .odt, .ods, .odp
-# Some formats require optional dependencies. Install with:
-#   pip install yaaaalrag[html]        # .html, .htm
-#   pip install yaaaalrag[pdf]         # .pdf
-#   pip install yaaaalrag[docx]        # .docx
-#   pip install yaaaalrag[xlsx]        # .xlsx
-#   pip install yaaaalrag[pptx]        # .pptx
-#   pip install yaaaalrag[odf]         # .odt, .ods, .odp
-#   pip install yaaaalrag[all-formats] # all of the above
+# Formats other than .md and .txt need optional packages. The extras are html,
+# pdf, docx, xlsx, pptx and odf, or all-formats for everything:
+#   uv tool install 'yaaaalrag[pdf,docx]'
 extensions = .md, .txt
 
 # Document chunking. Long documents are split into smaller pieces before
@@ -85,12 +85,16 @@ extensions = .md, .txt
 # Set chunk_size = 0 to disable chunking entirely and go back to one row
 # per document (the pre-chunking behavior).
 #
-# Enabling/disabling chunking, or changing these values, changes what's
-# stored per row — re-ingest after changing (SQLite additionally needs
-# 'reset-db --recreate' the first time chunking is enabled, since the schema
-# changes to allow multiple rows per file).
+# Changing either value re-indexes every file on the next ingest.
 chunk_size = 1000
 chunk_overlap = 100
+
+# Files larger than this are skipped.
+max_file_size_mb = 50
+
+# Run 'git pull --ff-only' first in directories that are git repositories.
+# Off by default: it uses the network and changes files in those directories.
+git_pull = false
 
 [retrieval]
 # Hybrid search: combine dense (vector) similarity with lexical (BM25-style)
@@ -109,4 +113,6 @@ rrf_k = 60
 server_name = notes-rag
 
 [logging]
-log_file = /tmp/yaaaalrag.log
+log_file = yaaaalrag.log
+# debug, info (default), warning or error. Search queries are only logged at debug.
+level = info

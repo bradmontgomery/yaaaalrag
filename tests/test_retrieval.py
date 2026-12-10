@@ -1,6 +1,6 @@
 """Tests for hybrid retrieval (Reciprocal Rank Fusion)."""
 
-from yaaaalrag.retrieval import reciprocal_rank_fusion
+from yaaaalrag.retrieval import MAX_QUERY_TERMS, query_terms, reciprocal_rank_fusion
 
 
 def test_empty_inputs_return_empty():
@@ -58,3 +58,10 @@ def test_original_scores_are_not_reused_in_fused_output():
     # Fused score is 1/(60+1), not the original dense score
     assert fused[0][2] != 999.0
     assert abs(fused[0][2] - (1.0 / 61)) < 1e-9
+
+
+def test_query_terms_are_unique_words_without_punctuation():
+    assert query_terms("What's COVID-19? covid!") == ["what", "s", "covid", "19"]
+    assert query_terms("caf\u00e9 \u65e5\u672c") == ["caf\u00e9", "\u65e5\u672c"]
+    assert query_terms("?!") == []
+    assert len(query_terms(" ".join(map(str, range(1000))))) == MAX_QUERY_TERMS
