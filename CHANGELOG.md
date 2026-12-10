@@ -3,7 +3,7 @@
 This project follows [Semantic Versioning](https://semver.org) and the
 [Keep a Changelog](https://keepachangelog.com) format. Before 1.0, minor versions may contain breaking changes.
 
-## [0.7.0] - Unreleased
+## [0.7.0] - 2026-12-10
 
 The first public release.
 

@@ -211,9 +211,9 @@
 
             <div class="feature-box">
                 <strong>🔒 Runs on your computer</strong> - No accounts, API keys or telemetry<br>
-                <strong>⚡ Nothing to set up</strong> - SQLite by default, PostgreSQL if you'd rather<br>
-                <strong>🔍 Finds meaning and exact words</strong> - Combines vector and keyword search<br>
-                <strong>📝 Reads your files</strong> - Markdown, text, HTML, PDF, Office and OpenDocument
+                <strong>⚡ No server needed</strong> - SQLite by default, PostgreSQL if you'd rather<br>
+                <strong>🔍 Finds words, and meaning too</strong> - Matches words by default. Add a local model and "car" also finds "automobile"<br>
+                <strong>📝 Reads your files</strong> - Markdown and text, plus HTML, PDF, Office and OpenDocument as optional extras
             </div>
 
             <h2>Getting Started</h2>
@@ -242,7 +242,10 @@ yaaaalrag search "sourdough starter"</code></pre>
             </div>
 
             <h2>Connect an AI Assistant</h2>
-            <p>For Claude Code, install the plugin:</p>
+            <p>
+                For Claude Code, install the
+                <a href="https://github.com/bradmontgomery/yaaaalrag/blob/main/docs/plugin.md">plugin</a>:
+            </p>
             <pre><code>/plugin marketplace add bradmontgomery/yaaaalrag
 /plugin install yaaaalrag@yaaaalrag</code></pre>
             <p>For Claude Desktop and other MCP clients, add this to the MCP configuration:</p>
@@ -254,6 +257,10 @@ yaaaalrag search "sourdough starter"</code></pre>
     }
   }
 }</code></pre>
+            <p>
+                If the client can't find <code>yaaaalrag</code>, use the full path printed by
+                <code>which yaaaalrag</code>.
+            </p>
 
             <div class="warning">
                 <strong>Good to know:</strong> an assistant that searches your notes receives the matching excerpts.
@@ -263,12 +270,12 @@ yaaaalrag search "sourdough starter"</code></pre>
             <h2>Learn More</h2>
             <p>
                 The <a href="https://github.com/bradmontgomery/yaaaalrag#readme">README</a> covers file formats,
-                better semantic search, PostgreSQL and troubleshooting.
+                searching by meaning, what uses the network, PostgreSQL and troubleshooting.
             </p>
 
             <h2>Contributing</h2>
             <p>
-                Contributions are welcome! Please feel free to submit a Pull Request.
+                Bug reports and pull requests are welcome.
                 See the <a href="https://github.com/bradmontgomery/yaaaalrag/blob/main/CONTRIBUTING.md">contributing guide</a>.
             </p>
         </div>
